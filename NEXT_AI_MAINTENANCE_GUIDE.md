@@ -25,8 +25,8 @@
 |---|---|
 | 应用名称 | AADisplay |
 | applicationId / namespace | io.github.nitsuya.aa.display |
-| versionName | 0.23#18.1-r9 |
-| versionCode | 3015 |
+| versionName | 0.23#18.1-r10 |
+| versionCode | 3016 |
 | compileSdk / targetSdk | 36 / 36 |
 | minSdk | 31（Android 12） |
 | 分支 | 仅保留 master |
@@ -162,7 +162,7 @@ AaVirtualDisplayAdapter 必须区分原始输入 mLauncherSpec、解析组件 mL
 - CoreManagerService 保留会话显示参数锁定：新会话或横竖方向变化时重新确定，同一会话重连通常沿用锁定的宽高和密度。
 - 本段是已合入代码的行为说明，不构成新增设置或重构任务。
 
-r9 创建虚拟屏时显式请求 `DISPLAY_IME_POLICY_FALLBACK_DISPLAY`，把软键盘交给手机主屏，输入目标仍是虚拟屏应用。创建日志记录请求值与系统实际生效值，便于排查 ROM 或强制外接屏桌面模式的差异。键盘位置和输入路由待实车验证。
+r9 创建虚拟屏时显式请求 `DISPLAY_IME_POLICY_FALLBACK_DISPLAY`，把软键盘交给手机主屏，输入目标仍是虚拟屏应用。创建日志记录请求值与系统实际生效值，便于排查 ROM 或强制外接屏桌面模式的差异。用户已确认 r9 的键盘回退测试通过。r10 的手机预览按避开键盘后的窗口尺寸布局，预览与底部控制按钮一起移动，触摸坐标按实际尺寸换算。
 
 ### 4.6 自定义销毁秒数与 Shell
 
@@ -270,7 +270,7 @@ rg -n "Waze|GoogleMaps|DisableWaze|DisableGoogle|queryIntentActivities|FLAG_VIRT
 - setup-android 显式设置 `packages: platform-tools`；不要去掉，否则 action 默认请求的旧 tools 包曾导致 SDK 准备失败。
 - 命令：`./gradlew :aa-display:assembleDebug :aa-display:assembleRelease --stacktrace`。
 - artifact 名称：`aa-display-debug`、`aa-display-release`。
-- APK 名称：aa-display-0.23-18.1-r9.apk（Debug 与 Release 在各自产物中）。
+- APK 名称：aa-display-0.23-18.1-r10.apk（Debug 与 Release 在各自产物中）。
 - 下载页：[主分支工作流](https://github.com/azip52/AADisplay/actions/workflows/build.yml?query=branch%3Amaster)。
 
 本地无可用 JDK/SDK 时如实说明，并使用 Actions 完成编译验证。文档变更会触发现有工作流；不为一次文档整理擅改触发规则。
@@ -299,6 +299,7 @@ rg -n "Waze|GoogleMaps|DisableWaze|DisableGoogle|queryIntentActivities|FLAG_VIRT
 - 导航：AA 原生栏和焦点可达；返回作用于虚拟屏应用；确认等同 DPAD_CENTER；旋钮双向和步数正常。
 - 销毁：0 秒和自定义秒数；用无害标记日志验证创建前/销毁后命令顺序；不误杀配置应用和主屏前台应用。
 - 输入法：完整销毁并重建虚拟屏，在车机应用内点开文本框，确认软键盘出现在手机主屏，文字仍输入车机应用。
+- 手机预览：从浮窗打开镜像，点开虚拟屏应用的输入框。确认预览及底部按钮在键盘上方，缩放后触摸位置正确，键盘收起后恢复布局。
 - 配置：重启后保存有效；日夜激活状态可读；模块/系统加载版本显示准确。
 - 显示参数：实际生效宽高和密度符合当前配置；完整销毁后重建再比较不同配置，防止会话锁定影响结论。
 - 文档：APK、README、CHANGELOG 与验证结论一致。

@@ -69,19 +69,22 @@
             app:cardElevation="20dp">
 
             <RelativeLayout
+                android:id="@+id/rl_mirror_frame"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content">
 
                 <SurfaceView
                     android:id="@+id/sv_mirror"
                     android:layout_width="match_parent"
-                    android:layout_height="480px" />
+                    android:layout_height="480px"
+                    android:layout_centerHorizontal="true" />
 
                 <RelativeLayout
+                    android:id="@+id/rl_mirror_controls"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_below="@id/sv_mirror"
-                    android:layout_alignEnd="@id/sv_mirror"
+                    android:layout_alignParentEnd="true"
                     android:layout_alignParentStart="true"
                     android:alpha="0.8">
 
@@ -122,6 +125,10 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_alignParentEnd="true"
+                        android:layout_toEndOf="@id/ib_recent_task"
+                        android:ellipsize="end"
+                        android:gravity="end"
+                        android:maxLines="1"
                         android:text="800*480,160"
                         />
                 </RelativeLayout>

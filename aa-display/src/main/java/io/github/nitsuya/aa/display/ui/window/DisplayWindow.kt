@@ -59,7 +59,8 @@ class DisplayWindow(
     private var mControllerDockRight = true
     private val mControllerPeekPx by lazy { (mContext.resources.displayMetrics.density * 14f).toInt() }
 
-    private var mDisplayRatio = 1f
+    private var mDefaultMirrorBottomSpace = 0
+    private var mMinimumMirrorControlsWidth = 0
     private var mDisplayPower = true
 
     private var mDestroyJob: Job? = null
@@ -144,6 +145,11 @@ class DisplayWindow(
                 mControllerBinding = WindowControllerBinding.inflate(LayoutInflater.from(this))
                 mMirrorBinding = WindowMirrorBinding.inflate(LayoutInflater.from(this)).apply {
                     llRecentTask.setPadding(0, getStatusBarHeight(), 0, 0)
+                    mDefaultMirrorBottomSpace = vHeightUmbrella2.layoutParams.height
+                    mMinimumMirrorControlsWidth = listOf(ibBack, ibHome, ibRecentTask).sumOf { button ->
+                        val params = button.layoutParams as ViewGroup.MarginLayoutParams
+                        params.width + params.marginStart + params.marginEnd
+                    }
                 }
             }
         }.onFailure {
@@ -249,9 +255,19 @@ class DisplayWindow(
                 }
             }
         }
-        updateDipslaySize()
+        updateMirrorDisplay()
         mMirrorBinding?.apply {
-            svMirror.setOnTouchListener { _, event ->
+            root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+                layoutMirrorPreview()
+            }
+            root.setOnApplyWindowInsetsListener { _, insets ->
+                layoutMirrorPreview(insets)
+                insets
+            }
+            svMirror.setOnTouchListener { view, event ->
+                if (view.width == 0 || view.height == 0) return@setOnTouchListener false
+                val scaleX = mDisplayWidth.toFloat() / view.width
+                val scaleY = mDisplayHeight.toFloat() / view.height
                 val pointerCoords: Array<MotionEvent.PointerCoords?> = arrayOfNulls(event.pointerCount)
                 val pointerProperties: Array<MotionEvent.PointerProperties?> = arrayOfNulls(event.pointerCount)
                 val oldCoords = MotionEvent.PointerCoords()
@@ -261,8 +277,8 @@ class DisplayWindow(
                     event.getPointerProperties(i, pointerProperty)
                     pointerCoords[i] = MotionEvent.PointerCoords()
                     pointerCoords[i]!!.apply {
-                        x = oldCoords.x / mDisplayRatio
-                        y = oldCoords.y / mDisplayRatio
+                        x = oldCoords.x * scaleX
+                        y = oldCoords.y * scaleY
                     }
                     pointerProperties[i] = pointerProperty
                 }
@@ -306,8 +322,7 @@ class DisplayWindow(
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-             WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
-                or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                 or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
                 or WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM
                 or (if(mScreenOffReplaceLockScreen) WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON else 0)
@@ -317,23 +332,47 @@ class DisplayWindow(
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.START or Gravity.TOP
+            setFitInsetsTypes(fitInsetsTypes or WindowInsets.Type.ime())
             screenOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
         }
     }
 
-    private fun updateDipslaySize(){
-        mControllerBinding?.apply {
-            ibMirrorDisplay.visibility = View.VISIBLE
+    private fun updateMirrorDisplay() {
+        mControllerBinding?.ibMirrorDisplay?.visibility = View.VISIBLE
+        mMirrorBinding?.svMirror?.holder?.setFixedSize(mDisplayWidth, mDisplayHeight)
+        layoutMirrorPreview()
+    }
+
+    private fun layoutMirrorPreview(insets: WindowInsets? = mMirrorBinding?.root?.rootWindowInsets) {
+        val binding = mMirrorBinding ?: return
+        val windowWidth = binding.root.width
+        val windowHeight = binding.root.height
+        if (windowWidth <= 0 || windowHeight <= 0 || mDisplayWidth <= 0 || mDisplayHeight <= 0) return
+
+        // Insets are relative to the overlay frame. A keyboard already fitted by WindowManager
+        // contributes no further bottom inset.
+        val keyboardOverlap = insets?.getInsets(WindowInsets.Type.ime())?.bottom ?: 0
+        val previewSpace = (windowHeight - keyboardOverlap - binding.rlMirrorControls.height).coerceAtLeast(1)
+        val bottomSpace = mDefaultMirrorBottomSpace.coerceAtMost(previewSpace / 4)
+        val availableHeight = previewSpace - bottomSpace
+        val scale = minOf(windowWidth.toFloat() / mDisplayWidth, availableHeight.toFloat() / mDisplayHeight)
+        val previewWidth = (mDisplayWidth * scale).toInt().coerceIn(1, windowWidth)
+        val previewHeight = (mDisplayHeight * scale).toInt().coerceIn(1, availableHeight)
+
+        val cardWidth = maxOf(previewWidth, mMinimumMirrorControlsWidth.coerceAtMost(windowWidth))
+        if (binding.rlMirrorFrame.layoutParams.width != cardWidth) {
+            binding.rlMirrorFrame.updateLayoutParams { width = cardWidth }
         }
-        mDisplayRatio = Instances.windowManager.currentWindowMetrics.bounds.let {
-            (it.width().toFloat() / mDisplayWidth).coerceAtMost(it.height().toFloat() / mDisplayHeight)
+        val spacerHeight = keyboardOverlap + bottomSpace
+        if (binding.vHeightUmbrella2.layoutParams.height != spacerHeight) {
+            binding.vHeightUmbrella2.updateLayoutParams { height = spacerHeight }
         }
-        mMirrorBinding?.apply {
-            svMirror.holder.setFixedSize(mDisplayWidth, mDisplayHeight)
-            svMirror.updateLayoutParams{
-                width = (mDisplayWidth * mDisplayRatio).toInt()
-                height = (mDisplayHeight * mDisplayRatio).toInt()
+        val previewParams = binding.svMirror.layoutParams
+        if (previewParams.width != previewWidth || previewParams.height != previewHeight) {
+            binding.svMirror.updateLayoutParams {
+                width = previewWidth
+                height = previewHeight
             }
         }
     }
@@ -344,7 +383,7 @@ class DisplayWindow(
         mMirrorBinding?.tvVirtualDisplayInfo?.text = "$mDisplayWidth*$mDisplayHeight,$mDensityDpi"
         interactiveMonitor.init()
         mDestroyJob?.cancelAndJoin()
-        updateDipslaySize()
+        updateMirrorDisplay()
         mControllerBinding?.apply {
             tvDestroyTime.visibility = View.GONE
             ibMirrorDisplay.visibility = View.VISIBLE
@@ -443,6 +482,7 @@ class DisplayWindow(
         hideRecentTask()
         mMirrorBinding?.apply {
             tryOrNull { Instances.windowManager.addView(root, mMirrorLayoutParams) }
+            root.requestApplyInsets()
             mMirrorStatus = true
         }
     }

@@ -26,4 +26,7 @@
     <string name="settings_saved_pref_access_failed">设置已保存，但无法确认 Hook 是否能够读取配置</string>
     <string name="controller_open_menu">展开控制菜单</string>
     <string name="controller_hide_menu">收起控制菜单</string>
+    <string name="mirror_zoom_in">放大</string>
+    <string name="mirror_zoom_out">缩小</string>
+    <string name="mirror_move">按住并拖动预览</string>
 </resources>

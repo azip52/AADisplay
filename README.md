@@ -13,8 +13,9 @@ AADisplay 是一个通过虚拟屏幕在 Android Auto 中显示手机应用的 X
 ## 版本与适配情况
 
 - 当前模块版本：`0.23#18.1-r12`
-- 历史已实车测试的 Android Auto 版本：`17.2`。
-- 本版含 Android Auto `18.1` 的布局与 DPI hook 兼容修复。用户已确认手机主屏键盘回退和 r11 手机预览操控通过，AA 18.1 的 Auto Open、布局切换与 DPI 仍待专项实车回归。
+- 历史实车测试使用 Android Auto `17.2`。
+- 用户在 Android Auto `18.2` 上实车测试了 r12，手机预览顶栏拖动和轻点缩放功能正常。
+- 本版含 Android Auto `18.1` 的布局与 DPI hook 兼容修复。用户已确认手机主屏键盘回退功能正常。Auto Open、原生布局切换与 DPI 的专项实车回归仍待确认。
 - 最低 Android 系统版本：Android 12（API 31）
 
 ## 主要功能

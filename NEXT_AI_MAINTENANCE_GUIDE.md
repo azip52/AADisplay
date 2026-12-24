@@ -165,7 +165,7 @@ AaVirtualDisplayAdapter 必须区分原始输入 mLauncherSpec、解析组件 mL
 - CoreManagerService 保留会话显示参数锁定：新会话或横竖方向变化时重新确定，同一会话重连通常沿用锁定的宽高和密度。
 - 本段是已合入代码的行为说明，不构成新增设置或重构任务。
 
-r9 创建虚拟屏时显式请求 `DISPLAY_IME_POLICY_FALLBACK_DISPLAY`，把软键盘交给手机主屏，输入目标仍是虚拟屏应用。创建日志记录请求值与系统实际生效值，便于排查 ROM 或强制外接屏桌面模式的差异。用户确认 r9 键盘回退、r10 预览避让和 r11 固定预览操控测试通过。r12 每次开启预览时恢复默认大小和屏幕中上方位置。轻点顶栏按钮缩放，按住顶栏任意位置可拖动，拖动会取消按钮点击。布局使用稳定的系统栏和刘海边距，键盘收放时保持位置和尺寸，触摸按实际预览尺寸换算。
+r9 创建虚拟屏时显式请求 `DISPLAY_IME_POLICY_FALLBACK_DISPLAY`，把软键盘交给手机主屏，输入目标仍是虚拟屏应用。创建日志记录请求值与系统实际生效值，便于排查 ROM 或强制外接屏桌面模式的差异。用户确认 r9 键盘回退、r10 预览避让和 r11 固定预览操控测试通过，并在 Android Auto 18.2 上确认 r12 的顶栏拖动与缩放功能正常。r12 每次开启预览时恢复默认大小和屏幕中上方位置。轻点顶栏按钮缩放，按住顶栏任意位置可拖动，拖动会取消按钮点击。布局使用稳定的系统栏和刘海边距，键盘收放时保持位置和尺寸，触摸按实际预览尺寸换算。
 
 ### 4.6 自定义销毁秒数与 Shell
 
@@ -292,8 +292,8 @@ rg -n "Waze|GoogleMaps|DisableWaze|DisableGoogle|queryIntentActivities|FLAG_VIRT
 | r9 构建及设备测试 | [51526861669](https://github.com/azip52/AADisplay/actions/runs/51526861669) 成功；用户确认键盘回退通过 |
 | r10 构建及设备测试 | [51531558966](https://github.com/azip52/AADisplay/actions/runs/51531558966) 成功；用户确认手机预览避让测试通过 |
 | r11 构建及设备测试 | [51534557849](https://github.com/azip52/AADisplay/actions/runs/51534557849) 重试成功；用户确认固定预览、缩放和独立移动按钮测试通过 |
-| AA 17.8 与 18.1 用户车机回归 | Auto Open、原生布局切换、DPI 和重连的完整回归仍待确认 |
-| r12 手机预览 | 顶栏空白区及按钮区拖动、短按缩放与触摸位置待实机回归 |
+| r12 构建及实车测试 | 提交 `238f864` 的 [构建 51537269752](https://github.com/azip52/AADisplay/actions/runs/51537269752) 成功；用户报告 Android Auto `18.2` 上的手机预览顶栏拖动和缩放功能正常 |
+| 专项实车回归 | Auto Open、原生布局切换、DPI 和重连的完整回归仍待确认 |
 | 上游 DHU/设备记录 | 仅为上游证据，不能替代本仓库在用户车机上的测试 |
 
 表中记录的是对应版本当时的构建和设备反馈。当前 APK 与构建结果以 [master 工作流](https://github.com/azip52/AADisplay/actions/workflows/build.yml?query=branch%3Amaster) 中对应提交为准。

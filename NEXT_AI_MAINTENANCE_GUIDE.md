@@ -25,8 +25,8 @@
 |---|---|
 | 应用名称 | AADisplay |
 | applicationId / namespace | io.github.nitsuya.aa.display |
-| versionName | 0.23#17.8-r8 |
-| versionCode | 3014 |
+| versionName | 0.23#18.1-r9 |
+| versionCode | 3015 |
 | compileSdk / targetSdk | 36 / 36 |
 | minSdk | 31（Android 12） |
 | 分支 | 仅保留 master |
@@ -78,7 +78,7 @@
 
 ### 3.3 已查看的上游提交及纳入边界
 
-截至本文件更新时，远程 Stashboy/AAPwned 的 main 为 `2cc6fa1258ef27fcaa8df3b62fbd7dbdf18412c7`。以下表格不是“全部已同步”的清单：
+r9 审查时，Stashboy/AAPwned 的 main 为 `de7c9b09806970f3acb4eab7bc6c98388d7fda27`。下表记录逐项处理情况。
 
 | 上游提交 | 内容与本仓库状态 |
 |---|---|
@@ -89,7 +89,8 @@
 | 4d5c992d | 上游更名迁移文档；未纳入 |
 | 7256dce8 / v0.23.15 | 修复上游更名漏改 xposed_init，并重新加入 Waze 控制；未纳入 |
 | cde71802 / v0.23.16 | Waze 拦截机制精简与相关性能优化；未纳入 |
-| 2cc6fa12 / v0.23.17 | 标题为默认关闭 CloseLauncherDashboard、恢复原生 AA Home → Dashboard；已发现但未进行完整差异审查或移植 |
+| 2cc6fa12 / v0.23.17 | 默认关闭 CloseLauncherDashboard，恢复原生 AA Home → Dashboard；本仓库已有等效默认值和旧配置迁移 |
+| de7c9b09 / v0.23.18 | 已移植 LayoutInfo、DisplayParams 构造器兼容和逐 hook 失败隔离；本仓库只安装解析成功的 hook。完整上游基线仍为 `c770d65` |
 
 上游的 17.3～17.6 候选版本记录被汇总在 6a2817d4 中，不能按版本标题推断存在多次新的 hook 修复。是否适用应检查实际差异。
 
@@ -160,6 +161,8 @@ AaVirtualDisplayAdapter 必须区分原始输入 mLauncherSpec、解析组件 mL
 - 创建虚拟屏已移除 PRESENTATION，保留 PUBLIC、SECURE、OWN_CONTENT_ONLY 等其他标志。
 - CoreManagerService 保留会话显示参数锁定：新会话或横竖方向变化时重新确定，同一会话重连通常沿用锁定的宽高和密度。
 - 本段是已合入代码的行为说明，不构成新增设置或重构任务。
+
+r9 创建虚拟屏时显式请求 `DISPLAY_IME_POLICY_FALLBACK_DISPLAY`，把软键盘交给手机主屏，输入目标仍是虚拟屏应用。创建日志记录请求值与系统实际生效值，便于排查 ROM 或强制外接屏桌面模式的差异。键盘位置和输入路由待实车验证。
 
 ### 4.6 自定义销毁秒数与 Shell
 
@@ -267,7 +270,7 @@ rg -n "Waze|GoogleMaps|DisableWaze|DisableGoogle|queryIntentActivities|FLAG_VIRT
 - setup-android 显式设置 `packages: platform-tools`；不要去掉，否则 action 默认请求的旧 tools 包曾导致 SDK 准备失败。
 - 命令：`./gradlew :aa-display:assembleDebug :aa-display:assembleRelease --stacktrace`。
 - artifact 名称：`aa-display-debug`、`aa-display-release`。
-- APK 名称：aa-display-0.23-17.8-r8.apk（Debug 与 Release 在各自产物中）。
+- APK 名称：aa-display-0.23-18.1-r9.apk（Debug 与 Release 在各自产物中）。
 - 下载页：[主分支工作流](https://github.com/azip52/AADisplay/actions/workflows/build.yml?query=branch%3Amaster)。
 
 本地无可用 JDK/SDK 时如实说明，并使用 Actions 完成编译验证。文档变更会触发现有工作流；不为一次文档整理擅改触发规则。
@@ -295,6 +298,7 @@ rg -n "Waze|GoogleMaps|DisableWaze|DisableGoogle|queryIntentActivities|FLAG_VIRT
 - 显示：连接、断开、快速重连、亮灭屏、尺寸或方向变化；无黑屏、重复显示与崩溃。
 - 导航：AA 原生栏和焦点可达；返回作用于虚拟屏应用；确认等同 DPAD_CENTER；旋钮双向和步数正常。
 - 销毁：0 秒和自定义秒数；用无害标记日志验证创建前/销毁后命令顺序；不误杀配置应用和主屏前台应用。
+- 输入法：完整销毁并重建虚拟屏，在车机应用内点开文本框，确认软键盘出现在手机主屏，文字仍输入车机应用。
 - 配置：重启后保存有效；日夜激活状态可读；模块/系统加载版本显示准确。
 - 显示参数：实际生效宽高和密度符合当前配置；完整销毁后重建再比较不同配置，防止会话锁定影响结论。
 - 文档：APK、README、CHANGELOG 与验证结论一致。
@@ -310,7 +314,7 @@ rg -n "Waze|GoogleMaps|DisableWaze|DisableGoogle|queryIntentActivities|FLAG_VIRT
 5. 配置可见性与进程缓存会影响保存、生效判断。
 6. 稳定签名和 action 运行时需持续维护，但只有当前证据支持时才改动。
 7. 上游更名后大批路径变化可能掩盖真正的功能差异；本仓库继续使用原包名。
-8. 2cc6fa12 等尚未完整审查的提交，不因标题看似符合需求就直接合入。
+8. 后续上游提交需查看实际差异，并在移植前按已有代码和部分移植清单去重。
 
 ## 12. 交付汇报与下个 AI 的启动提示
 

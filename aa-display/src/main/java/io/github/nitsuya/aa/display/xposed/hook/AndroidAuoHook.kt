@@ -19,7 +19,7 @@ import io.github.nitsuya.aa.display.xposed.hook.aa.AaSignatureHook
 import io.github.nitsuya.aa.display.xposed.hook.aa.AaUiHook
 import io.github.nitsuya.aa.display.xposed.log
 import org.luckypray.dexkit.DexKitBridge
-import kotlin.system.measureTimeMillis
+import kotlin.time.measureTimedValue
 
 
 abstract class AaHook {
@@ -63,20 +63,24 @@ object AndroidAuoHook : BaseHook() {
             onCreateApplication?.unhook()
             EzXHelperInit.initAppContext()
             System.loadLibrary("dexkit")
-            DexKitBridge.create(lpparam.appInfo.sourceDir).use { bridge ->
-                if(bridge == null){
-                    log(tagName,"DexKitBridge.create() failed")
+            val loadedHooks = DexKitBridge.create(lpparam.appInfo.sourceDir).use { bridge ->
+                if (bridge == null) {
+                    log(tagName, "DexKitBridge.create() failed")
                     return@hookBefore
                 }
-                val measureTimeMillis = measureTimeMillis {
-                    hooks.forEach { h ->
-                        h.loadDexClass(bridge, lpparam)
+                val (resolvedHooks, elapsed) = measureTimedValue {
+                    hooks.filter { hook ->
+                        runCatching { hook.loadDexClass(bridge, lpparam) }
+                            .onFailure { error -> log(hook.tagName, "Failed to resolve Android Auto classes; skipping hook", error) }
+                            .isSuccess
                     }
                 }
-                log(tagName,"${lpparam.processName} load class measure ${measureTimeMillis}ms")
+                log(tagName, "${lpparam.processName} load class measure ${elapsed.inWholeMilliseconds}ms")
+                resolvedHooks
             }
-            hooks.forEach { h ->
-                h.hook(config, lpparam)
+            loadedHooks.forEach { hook ->
+                runCatching { hook.hook(config, lpparam) }
+                    .onFailure { error -> log(hook.tagName, "Failed to install Android Auto hook", error) }
             }
         }
     }

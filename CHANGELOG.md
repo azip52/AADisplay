@@ -1,5 +1,13 @@
 # 更新记录
 
+## 0.23#18.1-r9（2026-12-24，待实车验证）
+
+- 选择性移植 Stashboy/AAPwned `de7c9b0` 的三项兼容修复。放宽 `LayoutInfo` 构造参数匹配，兼容 AA 18.1 插入的新布尔参数，覆盖 Auto Open 使用的构造器。
+- 独立处理每个 Android Auto hook 的类解析与安装错误；只安装解析成功的 hook。
+- 修正 `DisplayParams` 构造器匹配，兼容 AA 18.1 新增尾部对象参数。此改动针对 AA 自身的 DPI。
+- 虚拟屏创建时请求 `DISPLAY_IME_POLICY_FALLBACK_DISPLAY`，让输入法回退到手机主屏，并记录实际生效的策略。沿用 r8 的非 Presentation 显示类别。
+- AA 18.1 的 Auto Open、原生布局切换、键盘位置和文字输入待实车验证。
+
 ## 0.23#17.8-r8（2026-11-02，待实车验证）
 
 - 从 Stashboy/AAPwned 的 `6a2817d4` 手工移植三项改动：AA 17.8 Auto Open 启动路径、自适应虚拟屏 DPI、移除 Presentation 标志。

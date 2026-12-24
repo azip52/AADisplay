@@ -40,7 +40,7 @@ class AaVirtualDisplayAdapter(
 ) {
     companion object {
         const val TAG = "AADisplay_AaVirtualDisplayAdapter"
-        private const val DISPLAY_IME_POLICY_LOCAL = 0
+        private const val DISPLAY_IME_POLICY_FALLBACK_DISPLAY = 1
 
         /** Package names to ignore in recent task list */
         private val IGNORE_RECENT_PACKAGE = setOf(
@@ -145,13 +145,10 @@ class AaVirtualDisplayAdapter(
 
         try {
             Instances.iWindowManager.apply {
-                val configuredImePolicy = AADisplayConfig.DisplayImePolicy.get(config)
-                if (configuredImePolicy != DISPLAY_IME_POLICY_LOCAL) {
-                    log(TAG, "override display IME policy: $configuredImePolicy -> $DISPLAY_IME_POLICY_LOCAL")
-                }
-                setDisplayImePolicy(mDisplayId, DISPLAY_IME_POLICY_LOCAL)
+                setDisplayImePolicy(mDisplayId, DISPLAY_IME_POLICY_FALLBACK_DISPLAY)
                 setShouldShowWithInsecureKeyguard(mDisplayId, false)
                 setShouldShowSystemDecors(mDisplayId, false)
+                log(TAG, "virtual display IME policy: display=$mDisplayId requested=$DISPLAY_IME_POLICY_FALLBACK_DISPLAY effective=${getDisplayImePolicy(mDisplayId)}")
             }
         } catch (e : Throwable){
             log(TAG, "设置虚拟屏幕参数失败: ", e)

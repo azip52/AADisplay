@@ -28,5 +28,4 @@
     <string name="controller_hide_menu">收起控制菜单</string>
     <string name="mirror_zoom_in">放大</string>
     <string name="mirror_zoom_out">缩小</string>
-    <string name="mirror_move">按住并拖动预览</string>
 </resources>

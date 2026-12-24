@@ -1,10 +1,10 @@
 # AADisplay 后续 AI 维护与上游同步指导手册
 
-> 更新日期：2026-11-16（Asia/Taipei）
+> 更新日期：2026-12-24（Asia/Taipei）
 >
 > 交接对象：负责维护 azip52/AADisplay 的 AI。
 >
-> 编写前已核对的 master：d6e879d057ae48d78c8275eed77a503f4c713288。
+> 本轮收尾前核对的 master 为 `ad23bb7f96e529e9812a3453f93137ecbf7943d4`，对应 r11。
 >
 > 本文件记录产品约束、代码现状、同步边界和验证证据。开始新任务前，完整阅读本文件及 AGENTS.md，并重新核对远程 master、源码、提交记录和 Actions。用户最新要求优先；文档与代码存在差异时，应说明差异，不能把快照当成实时状态。
 
@@ -25,8 +25,8 @@
 |---|---|
 | 应用名称 | AADisplay |
 | applicationId / namespace | io.github.nitsuya.aa.display |
-| versionName | 0.23#18.1-r11 |
-| versionCode | 3017 |
+| versionName | 0.23#18.1-r12 |
+| versionCode | 3018 |
 | compileSdk / targetSdk | 36 / 36 |
 | minSdk | 31（Android 12） |
 | 分支 | 仅保留 master |
@@ -73,12 +73,15 @@
 | 51cb254 | 选择性移植 AA 17.8 启动和显示三项改动 |
 | b3eb97b | 修复 CI 安装旧 Android SDK tools 包失败 |
 | d6e879d | 记录用户授权的直接提交 master 约定 |
+| 52b8284 | 移植上游 AA 18.1 三项兼容改动，恢复输入法回退手机主屏 |
+| 08659f1 | r10 手机预览避让键盘，作为历史行为保留记录 |
+| ad23bb7 | r11 手机预览加入缩放与拖动并改为固定默认位置 |
 
 前六个定制提交相对完整基线涉及 24 个文件，新增 511 行、删除 1626 行；这包含代码、布局和文档，仅供历史追溯，不是后续任务的变更量。
 
 ### 3.3 已查看的上游提交及纳入边界
 
-r9 审查时，Stashboy/AAPwned 的 main 为 `de7c9b09806970f3acb4eab7bc6c98388d7fda27`。下表记录逐项处理情况。
+r12 收尾时已重查 Stashboy/AAPwned，main 仍为 `de7c9b09806970f3acb4eab7bc6c98388d7fda27`（v0.23.18）。本轮完成其中三项兼容修复的选择性移植，完整共同基线保持 `c770d65`。下表记录逐项处理情况。
 
 | 上游提交 | 内容与本仓库状态 |
 |---|---|
@@ -162,7 +165,7 @@ AaVirtualDisplayAdapter 必须区分原始输入 mLauncherSpec、解析组件 mL
 - CoreManagerService 保留会话显示参数锁定：新会话或横竖方向变化时重新确定，同一会话重连通常沿用锁定的宽高和密度。
 - 本段是已合入代码的行为说明，不构成新增设置或重构任务。
 
-r9 创建虚拟屏时显式请求 `DISPLAY_IME_POLICY_FALLBACK_DISPLAY`，把软键盘交给手机主屏，输入目标仍是虚拟屏应用。创建日志记录请求值与系统实际生效值，便于排查 ROM 或强制外接屏桌面模式的差异。用户已确认 r9 的键盘回退和 r10 的手机预览避让测试通过。r11 改为每次开启手机预览时位于屏幕中上方，顶部提供放大、缩小和按住拖动。布局只使用稳定的系统栏和刘海边距，键盘收放时保持位置和尺寸，触摸坐标按实际尺寸换算。
+r9 创建虚拟屏时显式请求 `DISPLAY_IME_POLICY_FALLBACK_DISPLAY`，把软键盘交给手机主屏，输入目标仍是虚拟屏应用。创建日志记录请求值与系统实际生效值，便于排查 ROM 或强制外接屏桌面模式的差异。用户确认 r9 键盘回退、r10 预览避让和 r11 固定预览操控测试通过。r12 每次开启预览时恢复默认大小和屏幕中上方位置。轻点顶栏按钮缩放，按住顶栏任意位置可拖动，拖动会取消按钮点击。布局使用稳定的系统栏和刘海边距，键盘收放时保持位置和尺寸，触摸按实际预览尺寸换算。
 
 ### 4.6 自定义销毁秒数与 Shell
 
@@ -211,7 +214,8 @@ r9 创建虚拟屏时显式请求 `DISPLAY_IME_POLICY_FALLBACK_DISPLAY`，把软
 | xposed/hook/aa/AaDpiHook.kt | AA 自身显示密度 hook |
 | util/AACarUtil.kt | 车载 SDK 管理器与启动工具 |
 | ui/main/MainActivity.kt | 中文主页、校验、保存、旧状态迁移 |
-| ui/window/DisplayWindow.kt | 控制窗口与销毁倒计时 |
+| ui/window/DisplayWindow.kt | 控制窗口、手机预览几何与销毁倒计时 |
+| ui/window/MirrorToolbar.kt | 顶栏手势，区分按钮点击与拖动 |
 | util/AADisplayConfig.kt | 配置键、默认值 |
 | util/SharedPreferencesAccess.kt | Hook 可读配置 |
 | service/ShellManagerService.kt | Root Shell 执行 |
@@ -270,7 +274,7 @@ rg -n "Waze|GoogleMaps|DisableWaze|DisableGoogle|queryIntentActivities|FLAG_VIRT
 - setup-android 显式设置 `packages: platform-tools`；不要去掉，否则 action 默认请求的旧 tools 包曾导致 SDK 准备失败。
 - 命令：`./gradlew :aa-display:assembleDebug :aa-display:assembleRelease --stacktrace`。
 - artifact 名称：`aa-display-debug`、`aa-display-release`。
-- APK 名称：aa-display-0.23-18.1-r11.apk（Debug 与 Release 在各自产物中）。
+- APK 名称：aa-display-0.23-18.1-r12.apk（Debug 与 Release 在各自产物中）。
 - 下载页：[主分支工作流](https://github.com/azip52/AADisplay/actions/workflows/build.yml?query=branch%3Amaster)。
 
 本地无可用 JDK/SDK 时如实说明，并使用 Actions 完成编译验证。文档变更会触发现有工作流；不为一次文档整理擅改触发规则。
@@ -285,10 +289,14 @@ rg -n "Waze|GoogleMaps|DisableWaze|DisableGoogle|queryIntentActivities|FLAG_VIRT
 | r7 构建 | [30700606271](https://github.com/azip52/AADisplay/actions/runs/30700606271) 成功 |
 | r8 主分支构建 | [41400925466](https://github.com/azip52/AADisplay/actions/runs/41400925466) 成功，head 为 d6e879d；Debug 与 Release 均上传 |
 | r8 代码检查 | diff --check、三个源码变更及定制约束复查；五组密度数值样例核对，不等同于运行测试 |
-| AA 17.8 用户车机回归 | 目前没有完整通过记录，不能标为已实车验证 |
+| r9 构建及设备测试 | [51526861669](https://github.com/azip52/AADisplay/actions/runs/51526861669) 成功；用户确认键盘回退通过 |
+| r10 构建及设备测试 | [51531558966](https://github.com/azip52/AADisplay/actions/runs/51531558966) 成功；用户确认手机预览避让测试通过 |
+| r11 构建及设备测试 | [51534557849](https://github.com/azip52/AADisplay/actions/runs/51534557849) 重试成功；用户确认固定预览、缩放和独立移动按钮测试通过 |
+| AA 17.8 与 18.1 用户车机回归 | Auto Open、原生布局切换、DPI 和重连的完整回归仍待确认 |
+| r12 手机预览 | 顶栏空白区及按钮区拖动、短按缩放与触摸位置待实机回归 |
 | 上游 DHU/设备记录 | 仅为上游证据，不能替代本仓库在用户车机上的测试 |
 
-2026-11-16 编写时 master 最新构建仍为上表 r8 构建；本手册自身提交若触发新工作流，应以新的实际结果补充交付汇报。不要把取消的文档工作流直接判断为代码构建故障。
+表中记录的是对应版本当时的构建和设备反馈。当前 APK 与构建结果以 [master 工作流](https://github.com/azip52/AADisplay/actions/workflows/build.yml?query=branch%3Amaster) 中对应提交为准。
 
 ## 10. 实车回归清单
 
@@ -299,7 +307,7 @@ rg -n "Waze|GoogleMaps|DisableWaze|DisableGoogle|queryIntentActivities|FLAG_VIRT
 - 导航：AA 原生栏和焦点可达；返回作用于虚拟屏应用；确认等同 DPAD_CENTER；旋钮双向和步数正常。
 - 销毁：0 秒和自定义秒数；用无害标记日志验证创建前/销毁后命令顺序；不误杀配置应用和主屏前台应用。
 - 输入法：完整销毁并重建虚拟屏，在车机应用内点开文本框，确认软键盘出现在手机主屏，文字仍输入车机应用。
-- 手机预览：确认每次打开回到屏幕中上方，手动缩放后触摸位置正确。按住移动按钮测试拖到边缘时顶部按钮仍可操作。键盘收放时预览保持原来的位置和尺寸。
+- 手机预览：确认每次打开恢复默认大小和屏幕中上方的位置，轻点按钮只缩放。分别从顶栏空白区、放大按钮和缩小按钮开始拖动，确认拖动不触发缩放，拖到边缘时按钮仍可用。键盘收放时预览保持原位，缩放后触摸位置正确。
 - 配置：重启后保存有效；日夜激活状态可读；模块/系统加载版本显示准确。
 - 显示参数：实际生效宽高和密度符合当前配置；完整销毁后重建再比较不同配置，防止会话锁定影响结论。
 - 文档：APK、README、CHANGELOG 与验证结论一致。
@@ -326,7 +334,7 @@ rg -n "Waze|GoogleMaps|DisableWaze|DisableGoogle|queryIntentActivities|FLAG_VIRT
 ```text
 请先逐字完整阅读根目录 NEXT_AI_MAINTENANCE_GUIDE.md 和 AGENTS.md，再核对远程 master、README、CHANGELOG、源码、最新 Actions 与上游提交。
 
-目标是维护 azip52/AADisplay 的定制行为，选择性吸收 Stashboy/AAPwned 的兼容与稳定性改进。完整上游基线仍为 c770d65；6a2817d4 只移植了 AA 17.8 车载 SDK 自动打开、自适应虚拟屏密度和移除 PRESENTATION 三项，不能把它当成整体同步完成。
+目标是维护 azip52/AADisplay 的定制行为，选择性吸收 Stashboy/AAPwned 的兼容与稳定性改进。完整上游基线仍为 c770d65。6a2817d4 已移植 AA 17.8 车载 SDK 自动打开、自适应虚拟屏密度和移除 PRESENTATION；de7c9b0 已移植 AA 18.1 的 LayoutInfo、DisplayParams 和逐 hook 失败隔离。
 
 保留任意包名/显式组件启动、原生 AA 导航、现有实体输入、独立 Auto Open、自定义销毁秒数、创建前/销毁后 Shell 与中文主页。不要引入地图应用禁用、Launcher 限定或回退、强制侧栏、麦克风替换、固定延迟或上游包名迁移。
 

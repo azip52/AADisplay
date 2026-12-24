@@ -27,7 +27,7 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent">
 
-            <LinearLayout
+            <io.github.nitsuya.aa.display.ui.window.MirrorToolbar
                 android:id="@+id/ll_mirror_toolbar"
                 android:layout_width="match_parent"
                 android:layout_height="48dp"
@@ -51,16 +51,7 @@
                     android:contentDescription="@string/mirror_zoom_out"
                     android:src="@drawable/ic_mirror_zoom_out_24"
                     app:tint="?colorOnPrimaryContainer" />
-
-                <ImageButton
-                    android:id="@+id/ib_mirror_move"
-                    android:layout_width="48dp"
-                    android:layout_height="match_parent"
-                    android:background="?android:attr/selectableItemBackground"
-                    android:contentDescription="@string/mirror_move"
-                    android:src="@drawable/ic_mirror_move_24"
-                    app:tint="?colorOnPrimaryContainer" />
-            </LinearLayout>
+            </io.github.nitsuya.aa.display.ui.window.MirrorToolbar>
 
             <SurfaceView
                 android:id="@+id/sv_mirror"

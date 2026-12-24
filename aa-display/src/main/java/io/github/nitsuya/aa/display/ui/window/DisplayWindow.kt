@@ -52,7 +52,6 @@ class DisplayWindow(
         private const val MIN_MIRROR_ZOOM = 45
         private const val MAX_MIRROR_ZOOM = 150
         private const val MIRROR_ZOOM_STEP = 15
-        private const val NO_ACTIVE_POINTER = -1
     }
 
     private var mControllerBinding: WindowControllerBinding? = null
@@ -155,8 +154,7 @@ class DisplayWindow(
             with(ContextThemeWrapper(mContext, R.style.Theme_AADisplay_Window)){
                 mControllerBinding = WindowControllerBinding.inflate(LayoutInflater.from(this))
                 mMirrorBinding = WindowMirrorBinding.inflate(LayoutInflater.from(this)).apply {
-                    mMirrorToolbarWidth = listOf(ibMirrorZoomIn, ibMirrorZoomOut, ibMirrorMove)
-                        .sumOf { it.layoutParams.width }
+                    mMirrorToolbarWidth = ibMirrorZoomIn.layoutParams.width + ibMirrorZoomOut.layoutParams.width
                     mMinimumMirrorControlsWidth = listOf(ibBack, ibHome, ibRecentTask).sumOf { button ->
                         val params = button.layoutParams as ViewGroup.MarginLayoutParams
                         params.width + params.marginStart + params.marginEnd
@@ -209,7 +207,13 @@ class DisplayWindow(
             }
             ibMirrorZoomIn.setOnClickListener { changeMirrorZoom(MIRROR_ZOOM_STEP) }
             ibMirrorZoomOut.setOnClickListener { changeMirrorZoom(-MIRROR_ZOOM_STEP) }
-            bindMirrorDrag(ibMirrorMove)
+            val dragStart = PointF()
+            llMirrorToolbar.onDragStart = { dragStart.set(mMirrorPosition.x, mMirrorPosition.y) }
+            llMirrorToolbar.onDrag = { dx, dy ->
+                mMirrorPositionWasDragged = true
+                mMirrorPosition.set(dragStart.x + dx, dragStart.y + dy)
+                layoutMirrorPreview()
+            }
             ibBack.setOnClickListener {
                 displayAdapter.onPressKey(KeyEvent.KEYCODE_BACK)
             }
@@ -455,49 +459,6 @@ class DisplayWindow(
             ibMirrorZoomOut.isEnabled = mMirrorZoom > MIN_MIRROR_ZOOM
             ibMirrorZoomIn.alpha = if (ibMirrorZoomIn.isEnabled) 1f else 0.4f
             ibMirrorZoomOut.alpha = if (ibMirrorZoomOut.isEnabled) 1f else 0.4f
-        }
-    }
-
-    private fun bindMirrorDrag(handle: View) {
-        val touchSlop = ViewConfiguration.get(handle.context).scaledTouchSlop
-        val pointerStart = PointF()
-        val positionStart = PointF()
-        var activePointer = NO_ACTIVE_POINTER
-        var dragging = false
-        handle.setOnTouchListener { view, event ->
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    pointerStart.set(event.rawX, event.rawY)
-                    positionStart.set(mMirrorPosition)
-                    activePointer = event.getPointerId(0)
-                    dragging = false
-                    view.isPressed = true
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    val index = event.findPointerIndex(activePointer)
-                    if (index >= 0) {
-                        val dx = event.getRawX(index) - pointerStart.x
-                        val dy = event.getRawY(index) - pointerStart.y
-                        if (dragging || abs(dx) > touchSlop || abs(dy) > touchSlop) {
-                            dragging = true
-                            mMirrorPositionWasDragged = true
-                            mMirrorPosition.set(positionStart.x + dx, positionStart.y + dy)
-                            layoutMirrorPreview()
-                        }
-                    }
-                }
-                MotionEvent.ACTION_POINTER_UP -> {
-                    if (event.getPointerId(event.actionIndex) == activePointer) {
-                        activePointer = NO_ACTIVE_POINTER
-                        view.isPressed = false
-                    }
-                }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    activePointer = NO_ACTIVE_POINTER
-                    view.isPressed = false
-                }
-            }
-            true
         }
     }
 

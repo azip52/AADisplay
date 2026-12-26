@@ -25,8 +25,8 @@
 |---|---|
 | 应用名称 | AADisplay |
 | applicationId / namespace | io.github.nitsuya.aa.display |
-| versionName | 0.23#18.1-r13.3 |
-| versionCode | 3022 |
+| versionName | 0.23#18.1-r13.4 |
+| versionCode | 3023 |
 | compileSdk / targetSdk | 36 / 36 |
 | minSdk | 31（Android 12） |
 | 分支 | 仅保留 master |
@@ -110,15 +110,15 @@ com.example.app
 com.example.app/.MainActivity
 ```
 
-- 仅填包名：由 system_server 的 PackageManager 解析可启动 Activity。
-- 显式组件：解析明确的 Activity。
+- 仅填包名时，system_server 通过 PackageManager.getLaunchIntentForPackage 取得完整 Intent，保留系统选择的动作、类别、组件和标志。不能只取组件再用空数据的 ACTION_VIEW 启动。
+- 显式组件通过 getActivityInfo 校验，使用 ACTION_MAIN 定向启动。两条路径均在 Intent 副本上追加 NEW_TASK 和 displayId，保留指定显示器与用户。
 - 设置页只做语法校验，不因 Android 包可见性限制导致查不到包就拒绝保存。
 - 解析失败记录日志，不自动回退手机桌面，不恢复 Launcher 下拉列表或“必须安装第二桌面”等限制。
 - 打开车机 AADisplay 后，虚拟屏显示用户配置的应用。
 
-AaVirtualDisplayAdapter 必须区分原始输入 mLauncherSpec、解析组件 mLauncherComponent、真实包名 mLauncherPackageName 和任务 ID mLauncherPackageTaskId。组件字符串不能当作包名用于任务查询、进程保护或 force-stop。
+AaVirtualDisplayAdapter 保存原始输入 mLauncherSpec，启动时解析目标。startLauncher() 供首次创建虚拟屏和独立主页键使用，只查询当前虚拟屏上仍有活动的任务。先检查入口、根页面和顶部组件。仅按包名配置时，也能复用根页面和顶部均属于该包的任务。若任务移除或无法置前，则重新启动目标。不要把组件字符串当作包名，也不要恢复按包强停或按 Home、Back 后主动清理 PiP 的旧逻辑。
 
-内部 startLauncher() 重新打开配置应用；它与 AA 自己的 Home/启动器按钮是不同操作。配置应用任务被移除时清理记录，不自动重启手机桌面；最近任务与第二任务切换不恢复旧 HomePackage 特殊排除。已移除的 Home/Back 后主动清理 PiP 任务逻辑，不应未经审查直接带回。
+Pixel 11 Pro XL（Android 17）上，VLC 3.7.2 的入口为 org.videolan.vlc/.StartActivity。r13.3 在 DHU 中用空数据 ACTION_VIEW 启动后，入口主动结束且没有后续页面。保持组件、用户、附加参数和虚拟屏不变，仅改成 ACTION_MAIN，287 ms 后进入 .gui.MainActivity。后者未导出，回归应分别填写包名和 .StartActivity 组件。
 
 ### 4.2 原生 AA 操作栏与焦点
 
@@ -166,6 +166,8 @@ AaVirtualDisplayAdapter 必须区分原始输入 mLauncherSpec、解析组件 mL
 - r13 将显示参数、代次和倒计时集中到服务。同一视图只提交新尺寸或新 Surface，连接时采用最新有效参数，旧视图不可解绑新输出。接口变化后必须重启。
 - OnePlus NE2213 的 AA 编码记录为 800×480，底栏 80，历史缓存中有 800×400 / 106 dpi。用于 DHU 复现的高清目标为 1080×540 / 143 dpi，不能把 106 当作车机面板密度。
 
+Android 17（API 37）的 IWindowManager 已移除 setShouldShowSystemDecors。r13.4 仅在 API 36 及以下调用它，创建虚拟屏时不请求系统装饰标志。输入法、锁屏和系统装饰各自隔离错误，并独立回读输入法策略。
+
 r9 创建虚拟屏时显式请求 `DISPLAY_IME_POLICY_FALLBACK_DISPLAY`，把软键盘交给手机主屏，输入目标仍是虚拟屏应用。创建日志记录请求值与系统实际生效值，便于排查 ROM 或强制外接屏桌面模式的差异。用户确认 r9 键盘回退、r10 预览避让和 r11 固定预览操控测试通过，并在 Android Auto 18.2 上确认 r12 的顶栏拖动与缩放功能正常。
 
 从 r13.2 起，手机侧栏用于进入预览，画面下方保留一个独立的圆形主页键，执行 `startLauncher()`。主页键与画面间距 10 dp，按可见画面居中，放大到超高时向上平移即可触及。背景单指移动，双指缩放，长按复位，轻点收起。画面内起手交给应用。手机侧栏的返回键、多任务键和手机端任务面板已移除，车机端保留最近任务与按键处理。
@@ -210,7 +212,7 @@ r9 创建虚拟屏时显式请求 `DISPLAY_IME_POLICY_FALLBACK_DISPLAY`，把软
 | 路径（相对上述目录） | 重点 |
 |---|---|
 | ui/aa/AaDisplayActivity.java | 实体键、方向焦点、旋钮 |
-| ui/aa/AaVirtualDisplayAdapter.kt | 启动目标、任务追踪、输入、显示标志、销毁顺序 |
+| ui/aa/AaVirtualDisplayAdapter.kt | 启动 Intent、任务复用、输入、显示标志、销毁顺序 |
 | ui/aa/fragment/AaMainFragment.kt | TextureView、Surface、显示区域和自动密度 |
 | xposed/CoreManagerService.kt | 连接所有权、创建防重、会话与销毁期限 |
 | xposed/hook/aa/AaUiHook.kt | Auto Open、旧侧栏门控、圆角与解析 |
@@ -269,7 +271,7 @@ git diff --check
 rg -n "Waze|GoogleMaps|DisableWaze|DisableGoogle|queryIntentActivities|FLAG_VIRTUAL_HARD_KEY|sys_ui_layout_canonical_vertical_rail" aa-display/src
 ```
 
-每个命中结合上下文判断。重点核对：真实包名追踪与保护、资源释放顺序、方向/返回/确认/旋钮路由、独立 Auto Open、旧侧栏门控、配置可读性、主页默认值、失败隔离和显示重连。
+每个命中结合上下文判断。重点核对：启动目标与任务复用、资源释放顺序、方向/返回/确认/旋钮路由、独立 Auto Open、旧侧栏门控、配置可读性、主页默认值、失败隔离和显示重连。
 
 当前 CI：
 
@@ -278,7 +280,7 @@ rg -n "Waze|GoogleMaps|DisableWaze|DisableGoogle|queryIntentActivities|FLAG_VIRT
 - setup-android 显式设置 `packages: platform-tools`；不要去掉，否则 action 默认请求的旧 tools 包曾导致 SDK 准备失败。
 - 命令：`./gradlew :aa-display:assembleDebug :aa-display:assembleRelease --stacktrace`。
 - artifact 名称：`aa-display-debug`、`aa-display-release`。
-- APK 名称：aa-display-0.23-18.1-r13.3.apk（Debug 与 Release 在各自产物中）。
+- APK 名称：aa-display-0.23-18.1-r13.4.apk（Debug 与 Release 在各自产物中）。
 - 下载页：[主分支工作流](https://github.com/azip52/AADisplay/actions/workflows/build.yml?query=branch%3Amaster)。
 
 本地无可用 JDK/SDK 时如实说明，并使用 Actions 完成编译验证。文档变更会触发现有工作流；不为一次文档整理擅改触发规则。
@@ -300,6 +302,7 @@ rg -n "Waze|GoogleMaps|DisableWaze|DisableGoogle|queryIntentActivities|FLAG_VIRT
 | r13 构建与 DHU | [51926807842](https://github.com/azip52/AADisplay/actions/runs/51926807842) 成功，DHU 发现车机触摸被拒绝，后续由 r13.1 修复 |
 | r13.1 构建与 DHU | [51928114545](https://github.com/azip52/AADisplay/actions/runs/51928114545) 成功。OnePlus NE2213、Android 16、AA 18.2 下验证 480p 与 720p 分屏、车机触摸与返回、手机手势、中文输入、重连与延迟销毁。静态设置页适宽时，手机画面与 1080×540 源图 RGB 一致。AA 自带仪表盘曾提示地图加载异常 |
 | r13.2 与 DHU | [51929775646](https://github.com/azip52/AADisplay/actions/runs/51929775646) 成功。480p 的独立主页键、手势、键盘和清晰度通过，跨分辨率重连后重开预览触发系统合成异常，勿安装此构建 |
+| r13.3 与 DHU | [51931117910](https://github.com/azip52/AADisplay/actions/runs/51931117910) 成功。OnePlus NE2213 的两轮 480p 与 720p 分屏往返均保留会话，镜像挂在主屏，未再观察到图层循环。Pixel 11 Pro XL 后续暴露 VLC 入口退出和系统装饰接口缺失 |
 | 专项实车回归 | Auto Open、原生布局切换、DPI 和重连的完整回归仍待确认 |
 | 上游 DHU/设备记录 | 仅为上游证据，不能替代本仓库在用户车机上的测试 |
 

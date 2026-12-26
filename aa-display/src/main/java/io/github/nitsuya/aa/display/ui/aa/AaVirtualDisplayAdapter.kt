@@ -50,9 +50,6 @@ class AaVirtualDisplayAdapter(
     /** User-entered package or flattened component used to resolve the default app. */
     private var mLauncherSpec: String? = null
 
-    /** Resolved launch activity. Resolution happens in system_server, outside app visibility limits. */
-    private var mLauncherComponent: ComponentName? = null
-
     @Volatile var mDisplayId = Display.INVALID_DISPLAY
         private set
     @Volatile var mDensityDpi = 0
@@ -80,7 +77,6 @@ class AaVirtualDisplayAdapter(
     }
 
     suspend fun prepare() {
-        refreshLauncherPackage("init")
         bound = CoreManagerService.systemContext.bindService(
             Intent(ShellManagerService::class.java.name).setPackage(BuildConfig.APPLICATION_ID),
             connection, Context.BIND_AUTO_CREATE
@@ -100,7 +96,7 @@ class AaVirtualDisplayAdapter(
     fun create(profile: RenderSize, surface: Surface) {
         val (width, height, densityDpi) = profile
         size = profile
-        refreshLauncherPackage("connect")
+        refreshLauncherPackage()
         val indent = Binder.clearCallingIdentity()
         try {
             mVirtualDisplay = Instances.displayManager.createVirtualDisplay(
@@ -127,16 +123,7 @@ class AaVirtualDisplayAdapter(
         mDensityDpi = densityDpi
         log(TAG, "virtual display created: id=$mDisplayId, ${width}x$height,$densityDpi, surface=${surface != null}, launcher=${mLauncherSpec.orEmpty()}")
 
-        try {
-            Instances.iWindowManager.apply {
-                setDisplayImePolicy(mDisplayId, DISPLAY_IME_POLICY_FALLBACK_DISPLAY)
-                setShouldShowWithInsecureKeyguard(mDisplayId, false)
-                setShouldShowSystemDecors(mDisplayId, false)
-                log(TAG, "virtual display IME policy: display=$mDisplayId requested=$DISPLAY_IME_POLICY_FALLBACK_DISPLAY effective=${getDisplayImePolicy(mDisplayId)}")
-            }
-        } catch (e : Throwable){
-            log(TAG, "设置虚拟屏幕参数失败: ", e)
-        }
+        configureDisplayPolicies()
         // ViewRoot can update a view's Context on a display change. Keep both the view
         // and its window manager scoped to this display, isolated from the phone UI.
         val orientationContext = context.createWindowContext(
@@ -168,6 +155,24 @@ class AaVirtualDisplayAdapter(
         }
     }
 
+    private fun configureDisplayPolicies() {
+        // OEMs can change these hidden APIs independently. A missing setter must not
+        // prevent the remaining settings or the IME readback.
+        val wm = Instances.iWindowManager
+        runCatching { wm.setDisplayImePolicy(mDisplayId, DISPLAY_IME_POLICY_FALLBACK_DISPLAY) }
+            .onFailure { log(TAG, "setDisplayImePolicy failed on display=$mDisplayId", it) }
+        runCatching { wm.setShouldShowWithInsecureKeyguard(mDisplayId, false) }
+            .onFailure { log(TAG, "setShouldShowWithInsecureKeyguard failed on display=$mDisplayId", it) }
+        // Android 17 removed this setter. We never request SHOW_SYSTEM_DECORATIONS.
+        if (Build.VERSION.SDK_INT < 37) {
+            runCatching { wm.setShouldShowSystemDecors(mDisplayId, false) }
+                .onFailure { log(TAG, "setShouldShowSystemDecors failed on display=$mDisplayId", it) }
+        }
+        runCatching { wm.getDisplayImePolicy(mDisplayId) }
+            .onSuccess { log(TAG, "virtual display IME policy: display=$mDisplayId requested=$DISPLAY_IME_POLICY_FALLBACK_DISPLAY effective=$it") }
+            .onFailure { log(TAG, "getDisplayImePolicy failed on display=$mDisplayId", it) }
+    }
+
     fun attach(profile: RenderSize, surface: Surface) {
         if (size != profile) {
             val (w, h, dpi) = profile
@@ -180,7 +185,7 @@ class AaVirtualDisplayAdapter(
             size = profile
         }
         setSurface(surface)
-        refreshLauncherPackage("reconnect")
+        refreshLauncherPackage()
     }
 
     fun release(): kotlinx.coroutines.Job? {
@@ -282,94 +287,82 @@ class AaVirtualDisplayAdapter(
         }
     }
 
-    /** Reopen the explicitly configured default app from the AA rail Home button. */
-    fun startLauncher(){
-        startDefaultPackage()
-    }
-
-    /**
-     * Launch the app corresponding to default launch package name
-     * Called when virtual display is created. If the app is already running, bring it to front; otherwise start a new instance
-     */
-    private fun startDefaultPackage(){
-        val componentName = mLauncherComponent
-        if(componentName == null) {
-            log(TAG, "startDefaultPackage skipped: no configured package")
-            return
-        }
+    /** First connection and Home both open the configured app on this display only. */
+    fun startLauncher() {
+        val spec = mLauncherSpec ?: return
+        val intent = resolveLaunchIntent(spec) ?: return
+        val entry = intent.component ?: return
         val task = runCatching {
             Instances.iActivityTaskManager.getAllRootTaskInfosOnDisplay(mDisplayId).firstOrNull {
-                it.baseActivity == componentName || it.topActivity == componentName
+                // An entry activity can finish after forwarding to the real main activity.
+                val top = it.topActivity ?: return@firstOrNull false
+                top == entry || it.baseActivity == entry || it.baseIntent?.component == entry ||
+                    ('/' !in spec && top.packageName == entry.packageName &&
+                        it.baseActivity?.packageName == entry.packageName)
             }
-        }.getOrNull()
-        if (task == null || !moveTaskToFront(task.taskId)) startActivity(componentName, 0)
+        }.onFailure { log(TAG, "Cannot query tasks on display=$mDisplayId", it) }.getOrNull()
+        if (task != null && moveTaskToFront(task.taskId)) {
+            log(TAG, "Reused task=${task.taskId} on display=$mDisplayId for $entry")
+            return
+        }
+        startActivity(intent, 0)
     }
 
-    fun startActivity(packageName: String, userId: Int): Boolean{
-        val componentName = resolveLaunchComponent(packageName) ?: return false
-        return startActivity(componentName, userId)
+    fun startActivity(packageName: String, userId: Int): Boolean {
+        val intent = resolveLaunchIntent(packageName) ?: return false
+        return startActivity(intent, userId)
     }
 
-    private fun startActivity(componentName: ComponentName, userId: Int): Boolean{
-        try {
-            if(mDisplayId == Display.INVALID_DISPLAY) return false
-            log(TAG, "startActivity: $componentName on display=$mDisplayId user=$userId")
+    private fun startActivity(intent: Intent, userId: Int): Boolean {
+        if (mDisplayId == Display.INVALID_DISPLAY || intent.component == null) return false
+        return try {
+            log(TAG, "startActivity: ${intent.component} action=${intent.action} on display=$mDisplayId user=$userId")
             context.invokeMethod(
                 "startActivityAsUser",
                 args(
-                    Intent().apply {
-                        //addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        component = componentName
-                        `package` = component?.packageName ?: return false
-                        action = Intent.ACTION_VIEW
-                        putExtra("displayId", mDisplayId)
-                        //putExtra("isUcarMode", true)
-                        setFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    },
+                    Intent(intent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("displayId", mDisplayId),
                     ActivityOptions.makeBasic().apply {
                         launchDisplayId = mDisplayId
                         this.invokeMethod("setCallerDisplayId", args(mDisplayId), argTypes(Integer.TYPE))
                     }.toBundle(),
-                    UserHandle::class.java.newInstance(
-                        args(userId),
-                        argTypes(Integer.TYPE)
-                    )
+                    UserHandle::class.java.newInstance(args(userId), argTypes(Integer.TYPE))
                 ), argTypes(Intent::class.java, Bundle::class.java, UserHandle::class.java)
             )
-            return true
-      } catch (e: Throwable) {
-          log(TAG, "startActivity error:", e)
-          return false
-      }
+            true
+        } catch (e: Throwable) {
+            log(TAG, "startActivity error:", e)
+            false
+        }
     }
 
-    private fun refreshLauncherPackage(reason: String) {
+    private fun refreshLauncherPackage() {
         config?.reload()
-        val configured = AADisplayConfig.LauncherPackage.get(config)?.trim()?.takeIf { it.isNotEmpty() }
-        val component = configured?.let(::resolveLaunchComponent)
-        if (mLauncherSpec != configured || mLauncherComponent != component) {
-            log(TAG, "launcher[$reason]: configured=${configured.orEmpty()}, resolved=${component?.flattenToShortString().orEmpty()}")
-        }
-        mLauncherSpec = configured
-        mLauncherComponent = component
+        mLauncherSpec = AADisplayConfig.LauncherPackage.get(config)?.trim()?.takeIf { it.isNotEmpty() }
     }
 
-    private fun resolveLaunchComponent(launchSpec: String): ComponentName? {
-        val requested = launchSpec.trim()
-        if (requested.isEmpty()) return null
-        return if (requested.contains("/")) {
-            val component = ComponentName.unflattenFromString(requested) ?: return null
-            runCatching { Instances.packageManager.getActivityInfo(component, 0) }
-                .map { component }
-                .getOrElse {
-                    log(TAG, "resolveLaunchComponent activity not found: $requested", it)
-                    null
+    private fun resolveLaunchIntent(launchSpec: String): Intent? {
+        val spec = launchSpec.trim()
+        if (spec.isEmpty()) return null
+        return try {
+            val pm = Instances.packageManager
+            val intent = if ('/' in spec) {
+                ComponentName.unflattenFromString(spec)?.let { entry ->
+                    pm.getActivityInfo(entry, 0)
+                    Intent(Intent.ACTION_MAIN).setComponent(entry).setPackage(entry.packageName)
                 }
-        } else {
-            Instances.packageManager.getLaunchIntentForPackage(requested)?.component
+            } else {
+                // Keep the system-selected action, categories, component and flags intact.
+                pm.getLaunchIntentForPackage(spec)
+            }
+            if (intent?.component == null) {
+                log(TAG, "No launch activity for $spec")
+                null
+            } else intent
+        } catch (e: Exception) {
+            log(TAG, "Cannot resolve launch target $spec", e)
+            null
         }
     }
-
 
     fun startTaskId(taskId: Int?, packageName: String, userId: Int): Boolean {
         if(mDisplayId == Display.INVALID_DISPLAY) return false

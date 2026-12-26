@@ -1,89 +1,78 @@
-# AADisplay
+# AADisplay v18.2
 
-[![Build AADisplay](https://github.com/azip52/AADisplay/actions/workflows/build.yml/badge.svg?branch=master)](https://github.com/azip52/AADisplay/actions/workflows/build.yml?query=branch%3Amaster)
-[![Powered by Codex](https://img.shields.io/badge/Powered%20by-Codex-111827?logo=openai&logoColor=white)](https://openai.com/codex/)
-![Xposed Module](https://img.shields.io/badge/Xposed-Module-blue)
-![Android SDK min 31](https://img.shields.io/badge/Android%20SDK-%3E%3D%2031-brightgreen?logo=android)
-![Android SDK target 36](https://img.shields.io/badge/Android%20SDK-target%2036-brightgreen?logo=android)
+[![构建状态](https://img.shields.io/github/actions/workflow/status/azip52/AADisplay/build.yml?branch=master&label=Build%20AADisplay&logo=github)](https://github.com/azip52/AADisplay/actions/workflows/build.yml?query=branch%3Amaster)
+![Powered by GPT-6.3-Astra](https://img.shields.io/badge/Powered%20by-GPT--6.3--Astra-202938)
+![Xposed Module](https://img.shields.io/badge/Xposed-Module-007ec6)
+![Android Auto 18.2](https://img.shields.io/badge/Android%20Auto-18.2-4285f4?logo=androidauto&logoColor=white)
+![Android 12 及以上](https://img.shields.io/badge/Android-12%2B%20%28API%2031%2B%29-3c9b44?logo=android)
+![Android SDK target 36](https://img.shields.io/badge/Android%20SDK-target%2036-82b600?logo=android)
 
-> **Powered by Codex** — 本定制版本的分析、开发、复查、文档与自动构建配置由 Codex 协助完成。
+> **由 GPT-6.3-Astra 重构开发**
+>
+> **[前往 GitHub Actions 下载 v18.2](https://github.com/azip52/AADisplay/actions/runs/51937056710)** · 仅通过 Actions 构建产物分发，不提供 GitHub Releases。
 
-AADisplay 是一个通过虚拟屏幕在 Android Auto 中显示手机应用的 Xposed 模块。本仓库 fork 自 [Stashboy/AADisplay](https://github.com/Stashboy/AADisplay)，保留其对新版 Android Auto、显示生命周期、Surface、输入及 LSPosed 配置读取等方面的适配，同时恢复并调整了部分上游行为，包括任意应用包名/Activity 组件启动、自定义虚拟屏销毁延迟，以及创建和销毁虚拟屏前后的 Root Shell 命令，并参考了 [ankittand0n/AADisplay](https://github.com/ankittand0n/AADisplay) 的原生 Android Auto 操作栏与实体按键焦点处理方式。
+在车机的 Android Auto 中打开 AADisplay，你选的手机应用就会在独立的虚拟屏上运行。车机保留 Android Auto 原生操作栏。需要输入文字时，可以在手机上打开同一画面的高清预览，直接用手机键盘输入。
 
-## 版本与适配情况
+**请在安全停车后设置和操作。**
 
-- 当前模块版本：`0.23#18.1-r13.4`
-- 历史实车测试使用 Android Auto `17.2`。
-- 请使用 r13.4 或更新版本，覆盖安装后需重启手机。早期 r13 版本在车机分辨率变化后打开预览有导致系统界面重启的风险。
-- r12 已在 Android Auto `18.2` 实车验证，新版仍需实车回归。
-- 本版含 Android Auto `18.1` 的布局与 DPI hook 兼容修复。用户已确认手机主屏键盘回退功能正常。Auto Open、原生布局切换与 DPI 的专项实车回归仍待确认。
-- 最低 Android 系统版本：Android 12（API 31）
+## 安装前确认
 
-## 主要功能
+- 手机需运行 **Android 12（API 31）或更高版本**，已安装 Android Auto，能正常连接车机。
+- **v18.2** 对应本次测试使用的 **Android Auto 18.2**。开发测试使用 OnePlus NE2213（Android 16）和 Google Pixel 11 Pro XL（Android 17）。其他系统、Android Auto 版本和车机的兼容性可能不同。
+- 手机已取得 Root 权限，并安装支持传统 Xposed 模块的框架，如 LSPosed。
+- 先在手机上安装并打开一次要用的应用，完成首次设置。部分应用可能不支持在虚拟屏上运行。
 
-- 在 Android Auto 中创建并显示手机虚拟屏。
-- 可填写可启动的应用包名。例如，填写 `org.videolan.vlc` 可直接打开 VLC 主页。
-- 支持明确指定 Activity，例如 `com.example.app/.MainActivity`。
-- 可选择连接 Android Auto 后自动打开 AADisplay，使用车载 SDK 启动路径，默认关闭。
-- 虚拟屏默认根据显示区域自动计算 DPI，目标为 sw600 大屏布局；已有大于 50 的手动 DPI 配置继续优先。应用字号和布局可能变化。
-- 使用 Android Auto 原生底部操作栏及焦点导航。
-- 支持实体返回键、方向键、确认键和旋钮输入（仅在我自己的车机上测试）。
-- 从手机侧栏打开预览。画面下方只有一个独立的圆形主页键，点击可在虚拟屏上打开你设置的默认应用。
-- 按住画面外的暗色背景拖动，双指从背景捏合缩放，长按背景复位，轻点背景收起。画面内的手势交给应用，键盘仍在手机上输入。
-- 默认开启高清手机预览。低分辨率横屏可按手机宽度提高源画面精度，同时调整虚拟屏密度以维持布局。若有性能或显示问题，可关闭该选项，保存后重新连接。
-- 可设置 Android Auto 断开后的虚拟屏销毁延迟。
-- 可在创建虚拟屏前、销毁虚拟屏后执行自定义 Root Shell 命令。
-- 保留新版 Android Auto 兼容、虚拟屏生命周期及输入稳定性修复。
+## 下载与启用
 
-## 使用条件
+> [!IMPORTANT]
+> **升级前先记下默认启动包名、开关、延迟时间和自定义命令。** 本次 Actions 构建的 APK 与上一版签名不同。如果系统因签名不一致拒绝覆盖安装，请先卸载旧版，再安装新版并恢复设置。卸载会清除应用数据。
 
-- Android 12 或更高版本（最低 API 31）。
-- 已取得 Root 权限。
-- 已安装并启用 LSPosed 或兼容的 Xposed 框架。
-- 已安装 Android Auto。
+1. 登录 GitHub，打开 [AADisplay v18.2 构建页面](https://github.com/azip52/AADisplay/actions/runs/51937056710)。在页面下方的 **Artifacts（构建产物）** 中下载 **`aa-display-release`**，解压 ZIP 后安装 `aa-display-v18.2.apk`。
+2. 在 Xposed 管理器中启用 **AADisplay**，确认已勾选 **系统框架**（`android`）和 **Android Auto**（`com.google.android.projection.gearhead`）两个作用域。
+3. 打开手机上的 AADisplay，在「默认启动包名」填写目标应用的包名。例如要打开 VLC，填写 `org.videolan.vlc` 即可。想在连接后自动进入，可开启「自动打开」。点「保存设置」。
+4. **重启手机**，让系统框架和 Android Auto 加载新版模块。再次打开设置页，确认显示「模块已激活」。
+5. 连接车机，在 Android Auto 应用列表中打开 **AADisplay**。已开启「自动打开」时可跳过手动选择。
 
-## 安装与配置
+如果找不到下载入口，请确认已登录 GitHub。产物过期时，可从 [构建列表](https://github.com/azip52/AADisplay/actions/workflows/build.yml?query=branch%3Amaster) 选择较新的成功构建，下载前核对版本。排查问题时可选 `aa-display-debug`。
 
-1. 下载并安装 APK。
-2. 在 LSPosed 中启用 AADisplay 模块，作用域至少选择：
-   - 系统框架（`android`）
-   - Android Auto（`com.google.android.projection.gearhead`）
-3. 打开手机端 AADisplay，设置自动打开、默认启动包名、销毁延迟及可选 Shell 命令。
-4. 保存设置后重启手机，使系统框架与 Android Auto 重新加载模块和配置。
-5. 在车机的 Android Auto 应用列表中打开 AADisplay；如果启用了“自动打开”，AA 界面初始化后会自动进入 AADisplay（即启动你填写的应用包名）。
+## 在手机上操作虚拟屏
 
-## 下载
+点手机屏幕边缘的小把手展开侧栏，再点预览图标。**手指从画面内开始操作应用，从画面外的暗色背景开始调整预览。**
 
-本仓库通过 GitHub Actions 自动构建 APK，不单独维护 GitHub Releases。
+| 想做什么 | 怎么操作 |
+| --- | --- |
+| 操作应用 | 在画面内点击、滑动或用双指缩放应用内容。 |
+| 移动预览 | 在暗色背景上单指拖动。 |
+| 放大或缩小预览 | 在暗色背景上双指张开或捏合。 |
+| 恢复初始大小和位置 | 长按暗色背景。 |
+| 回到默认应用 | 点画面下方独立的圆形主页键。 |
+| 输入文字 | 点虚拟屏里的输入框，用手机键盘输入。键盘挡住画面时，拖动背景上移。 |
+| 收起预览 | 轻点暗色背景，车机上的应用继续运行。 |
 
-前往 [Build AADisplay 工作流](https://github.com/azip52/AADisplay/actions/workflows/build.yml?query=branch%3Amaster)，打开 `master` 分支最近一次成功的构建，在页面底部的 **Artifacts** 中下载：
+## 常用设置
 
-- `aa-display-release`：Release/R8 构建，推荐日常测试。
-- `aa-display-debug`：Debug 构建，适合排查问题。
+| 设置 | 使用方法 |
+| --- | --- |
+| 默认启动包名 | 推荐填写包名。也可以指定可启动的 Activity，例如 `org.videolan.vlc/.StartActivity`。 |
+| 自动打开 | 默认关闭。开启后，Android Auto 界面初始化完成时自动进入 AADisplay。 |
+| 高清手机预览 | 默认开启。低分辨率横屏会按手机宽度提高渲染精度，每边最高为原来的 1.5 倍。出现卡顿或显示异常时可关闭，保存后重新连接。 |
+| 延迟销毁时间 | 默认 180 秒。断开后在倒计时内重连可接续原画面。填 `0` 立即关闭虚拟屏，也可在断开后点手机侧栏的倒计时提前结束。 |
+| 创建虚拟屏前执行、销毁虚拟屏后执行 | 可选的 Root Shell 命令，每行一条。只填写自己了解的命令，需要 Root 权限时单独授权给 AADisplay。不使用时留空。 |
 
-GitHub Actions 构建产物可能需要登录 GitHub 才能下载，并会按照 GitHub 的保留策略自动过期。仓库未配置 `KEY_ANDROID` 签名密钥时，构建会使用临时 Debug 签名；不同构建之间若无法覆盖安装，请先卸载旧测试版。
+## 常见问题
 
-## 本地构建
+**Root 权限显示「未授权」，模块能用吗？** 若顶部显示「模块已激活」，仍可使用虚拟屏和预览。需要 Root 权限的自定义命令要另行授权。若提示「模块未激活」或「模块版本不一致」，请核对作用域并重启手机。
 
-需要 JDK 17 和 Android SDK：
+**更换了默认应用，车机仍是原来的页面？** 快速重连会保留虚拟屏。保存设置并重新连接后，点预览下方的主页键，或等旧虚拟屏销毁后再连接。如果仍未打开，检查包名和启动入口，优先试用包名。
 
-```bash
-./gradlew :aa-display:assembleDebug
-./gradlew :aa-display:assembleRelease
-```
+**能否用车机按键和旋钮？** 支持返回、方向、确认键和旋钮输入。方向键可将焦点移到原生操作栏，具体行为取决于车机和当前应用。
 
-APK 输出目录：
+## 参考项目与致谢
 
-```text
-aa-display/build/outputs/apk/
-```
+- [Nitsuya/AADisplay](https://github.com/Nitsuya/AADisplay) · 感谢原作者 Nitsuya 创建 AADisplay。
+- [Stashboy/AAPwned](https://github.com/Stashboy/AAPwned) · 本仓库基于其 AADisplay 分支继续开发，沿用了 Android Auto 兼容和虚拟屏稳定性改进。
+- [ankittand0n/AADisplay](https://github.com/ankittand0n/AADisplay) · 原生操作栏、焦点导航和实体按键处理参考。
 
-## 致谢
+## 许可证
 
-- 感谢最早的作者 [Nitsuya](https://github.com/Nitsuya) 创建 [Nitsuya/AADisplay](https://github.com/Nitsuya/AADisplay)。
-- 感谢 [Stashboy/AADisplay](https://github.com/Stashboy/AADisplay) 对新版 Android Auto 与显示稳定性的持续适配。
-- 感谢 [ankittand0n/AADisplay](https://github.com/ankittand0n/AADisplay) 的相关实现，为原生操作栏和实体按键行为提供参考。
-
-## 许可
-
-本项目沿用上游许可，详情请参阅 [LICENSE](LICENSE)。
+[GNU GPL v3.0](LICENSE)

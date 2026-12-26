@@ -21,6 +21,8 @@ internal class MirrorPreview(
 ) : SurfaceHolder.Callback {
     private val root = binding.root
     private val surface = binding.svMirror
+    private val home = binding.ibHome
+    private val homeGap = (root.resources.displayMetrics.density * 10).roundToInt()
     private val slop = ViewConfiguration.get(root.context).scaledTouchSlop
     private val band = (root.resources.displayMetrics.density * 52).roundToInt()
     private var parent: SurfaceControl? = null
@@ -47,6 +49,7 @@ internal class MirrorPreview(
     }
 
     init {
+        home.setOnClickListener { if (showing) adapter.startLauncher() }
         root.isMotionEventSplittingEnabled = false
         root.setOnTouchListener { _, event -> background(event) }
         binding.vMirrorStrip.setOnTouchListener { _, event -> background(event) }
@@ -96,6 +99,7 @@ internal class MirrorPreview(
         viewport = null
         detach()
         surface.visibility = View.GONE
+        home.visibility = View.INVISIBLE
         binding.vMirrorStrip.visibility = View.GONE
     }
 
@@ -107,14 +111,18 @@ internal class MirrorPreview(
         val area = RectPx(edges.left, edges.top, root.width - edges.left - edges.right,
             root.height - edges.top - edges.bottom)
         if (area.width < 2 || area.height < 2 || viewport?.area == area) return
-        viewport = Viewport(source, area, band)
+        viewport = Viewport(source, area, band, home.layoutParams.width, homeGap)
         render()
     }
 
     private fun render() {
         val state = viewport ?: return
         val frame = state.frame
-        // During a pan only the translation changes. No allocation or holder resize per move.
+        val button = state.homeBounds(frame)
+        home.translationX = button.left.toFloat()
+        home.translationY = button.top.toFloat()
+        home.visibility = View.VISIBLE
+        // During a pan only the translations change, without resizing the surface.
         surface.translationX = frame.left.toFloat()
         surface.translationY = frame.top.toFloat()
         if (surface.layoutParams.width != frame.width || surface.layoutParams.height != frame.height) {

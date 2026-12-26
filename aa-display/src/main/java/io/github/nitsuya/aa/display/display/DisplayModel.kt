@@ -28,9 +28,17 @@ data class RectPx(val left: Int, val top: Int, val width: Int, val height: Int) 
 }
 
 /** Floating point gesture state, with a single quantization step for composition. */
-class Viewport(val source: RenderSize, val area: RectPx, private val handle: Int) {
+class Viewport(
+    val source: RenderSize,
+    val area: RectPx,
+    handle: Int,
+    private val homeSize: Int = 0,
+    private val homeGap: Int = 0
+) {
     private val band = handle.coerceIn(1, (area.height / 4).coerceAtLeast(1))
-    val fit = min(area.width.toFloat() / source.width, (area.height - band).coerceAtLeast(1).toFloat() / source.height)
+    private val bottom = area.bottom - homeSize - homeGap
+    val fit = min(area.width.toFloat() / source.width,
+        (bottom - area.top - band).coerceAtLeast(1).toFloat() / source.height)
     private val minZoom = min(1f, fit * .55f)
     private val maxZoom = maxOf(1f, fit * 2.5f)
     var zoom = fit
@@ -40,6 +48,15 @@ class Viewport(val source: RenderSize, val area: RectPx, private val handle: Int
     private val width get() = (source.width * zoom).roundToInt().coerceAtLeast(1)
     private val height get() = (source.height * zoom).roundToInt().coerceAtLeast(1)
     val frame get() = RectPx(x.roundToInt(), y.roundToInt(), width, height)
+
+    // Center on the visible portion, even when part of the preview is off-screen.
+    fun homeBounds(frame: RectPx): RectPx {
+        val left = maxOf(area.left, frame.left)
+        val right = minOf(area.right, frame.right)
+        val buttonX = ((left + right - homeSize) / 2)
+            .coerceIn(area.left, maxOf(area.left, area.right - homeSize))
+        return RectPx(buttonX, frame.bottom + homeGap, homeSize, homeSize)
+    }
 
     init { reset() }
 
@@ -55,8 +72,9 @@ class Viewport(val source: RenderSize, val area: RectPx, private val handle: Int
         x = (x + dx).coerceIn((area.left + visible - width).toFloat(), (area.right - visible).toFloat())
         // A clear strip at the top is always reachable, even with the IME visible.
         val top = area.top + band
-        val minY = min(top, area.bottom - height)
-        val maxY = maxOf(top, area.bottom - min(height, band))
+        // Keep Home reachable below the frame. For tall zooms pan between the two ends.
+        val minY = min(top, bottom - height)
+        val maxY = maxOf(top, bottom - height)
         y = (y + dy).coerceIn(minY.toFloat(), maxY.toFloat())
     }
 

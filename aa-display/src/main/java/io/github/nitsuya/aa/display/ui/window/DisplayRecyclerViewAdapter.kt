@@ -8,7 +8,6 @@ import androidx.core.view.ViewCompat
 import androidx.recyclerview.widget.ItemTouchHelper
 import io.github.nitsuya.aa.display.CoreApi
 import io.github.nitsuya.aa.display.R
-import io.github.nitsuya.aa.display.databinding.FragmentAaRecentTaskBinding
 import io.github.nitsuya.aa.display.databinding.RecentTaskBinding
 import io.github.nitsuya.aa.display.model.RecentTaskInfo
 
@@ -64,10 +63,6 @@ class DisplayRecyclerViewAdapter(
     }
 
     override fun getItemCount(): Int = items.size
-
-    fun clearItem(){
-        setItems(emptyList())
-    }
 
     fun removeItem(item: RecentTaskInfo){
         val index = items.indexOf(item)

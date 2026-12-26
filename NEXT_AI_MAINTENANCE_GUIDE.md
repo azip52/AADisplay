@@ -25,8 +25,8 @@
 |---|---|
 | 应用名称 | AADisplay |
 | applicationId / namespace | io.github.nitsuya.aa.display |
-| versionName | 0.23#18.1-r13.1 |
-| versionCode | 3020 |
+| versionName | 0.23#18.1-r13.2 |
+| versionCode | 3021 |
 | compileSdk / targetSdk | 36 / 36 |
 | minSdk | 31（Android 12） |
 | 分支 | 仅保留 master |
@@ -166,7 +166,9 @@ AaVirtualDisplayAdapter 必须区分原始输入 mLauncherSpec、解析组件 mL
 - r13 将显示参数、代次和倒计时集中到服务。同一视图只提交新尺寸或新 Surface，连接时采用最新有效参数，旧视图不可解绑新输出。接口变化后必须重启。
 - OnePlus NE2213 的 AA 编码记录为 800×480，底栏 80，历史缓存中有 800×400 / 106 dpi。用于 DHU 复现的高清目标为 1080×540 / 143 dpi，不能把 106 当作车机面板密度。
 
-r9 创建虚拟屏时显式请求 `DISPLAY_IME_POLICY_FALLBACK_DISPLAY`，把软键盘交给手机主屏，输入目标仍是虚拟屏应用。创建日志记录请求值与系统实际生效值，便于排查 ROM 或强制外接屏桌面模式的差异。用户确认 r9 键盘回退、r10 预览避让和 r11 固定预览操控测试通过，并在 Android Auto 18.2 上确认 r12 的顶栏拖动与缩放功能正常。r13 改用无按钮预览。背景单指移动，双指缩放，长按复位，轻点收起。画面内起手交给应用。侧栏承接导航与双列任务面板。
+r9 创建虚拟屏时显式请求 `DISPLAY_IME_POLICY_FALLBACK_DISPLAY`，把软键盘交给手机主屏，输入目标仍是虚拟屏应用。创建日志记录请求值与系统实际生效值，便于排查 ROM 或强制外接屏桌面模式的差异。用户确认 r9 键盘回退、r10 预览避让和 r11 固定预览操控测试通过，并在 Android Auto 18.2 上确认 r12 的顶栏拖动与缩放功能正常。
+
+r13.2 从手机侧栏进入预览，画面下方保留一个独立的圆形主页键，执行 `startLauncher()`。主页键与画面间距 10 dp，按可见画面居中，放大到超高时向上平移即可触及。背景单指移动，双指缩放，长按复位，轻点收起。画面内起手交给应用。手机侧栏的返回键、多任务键和手机端任务面板已移除，车机端保留最近任务与按键处理。
 
 ### 4.6 自定义销毁秒数与 Shell
 
@@ -215,8 +217,8 @@ r9 创建虚拟屏时显式请求 `DISPLAY_IME_POLICY_FALLBACK_DISPLAY`，把软
 | xposed/hook/aa/AaDpiHook.kt | AA 自身显示密度 hook |
 | util/AACarUtil.kt | 车载 SDK 管理器与启动工具 |
 | ui/main/MainActivity.kt | 中文主页、校验、保存、旧状态迁移 |
-| ui/window/DisplayWindow.kt | 侧栏与窗口可见性、任务面板、倒计时显示 |
-| ui/window/MirrorPreview.kt | 镜像挂载、背景手势和按帧布局 |
+| ui/window/DisplayWindow.kt | 手机侧栏与窗口可见性、倒计时显示 |
+| ui/window/MirrorPreview.kt | 镜像挂载、独立主页键、背景手势和按帧布局 |
 | display/DisplayModel.kt、Touch.kt | 源尺寸、预览几何、代次、倒计时及触摸转换 |
 | util/AADisplayConfig.kt | 配置键、默认值 |
 | util/SharedPreferencesAccess.kt | Hook 可读配置 |
@@ -276,7 +278,7 @@ rg -n "Waze|GoogleMaps|DisableWaze|DisableGoogle|queryIntentActivities|FLAG_VIRT
 - setup-android 显式设置 `packages: platform-tools`；不要去掉，否则 action 默认请求的旧 tools 包曾导致 SDK 准备失败。
 - 命令：`./gradlew :aa-display:assembleDebug :aa-display:assembleRelease --stacktrace`。
 - artifact 名称：`aa-display-debug`、`aa-display-release`。
-- APK 名称：aa-display-0.23-18.1-r13.1.apk（Debug 与 Release 在各自产物中）。
+- APK 名称：aa-display-0.23-18.1-r13.2.apk（Debug 与 Release 在各自产物中）。
 - 下载页：[主分支工作流](https://github.com/azip52/AADisplay/actions/workflows/build.yml?query=branch%3Amaster)。
 
 本地无可用 JDK/SDK 时如实说明，并使用 Actions 完成编译验证。文档变更会触发现有工作流；不为一次文档整理擅改触发规则。
@@ -295,6 +297,8 @@ rg -n "Waze|GoogleMaps|DisableWaze|DisableGoogle|queryIntentActivities|FLAG_VIRT
 | r10 构建及设备测试 | [51531558966](https://github.com/azip52/AADisplay/actions/runs/51531558966) 成功；用户确认手机预览避让测试通过 |
 | r11 构建及设备测试 | [51534557849](https://github.com/azip52/AADisplay/actions/runs/51534557849) 重试成功；用户确认固定预览、缩放和独立移动按钮测试通过 |
 | r12 构建及实车测试 | 提交 `238f864` 的 [构建 51537269752](https://github.com/azip52/AADisplay/actions/runs/51537269752) 成功；用户报告 Android Auto `18.2` 上的手机预览顶栏拖动和缩放功能正常 |
+| r13 构建与 DHU | [51926807842](https://github.com/azip52/AADisplay/actions/runs/51926807842) 成功，DHU 发现车机触摸被拒绝，后续由 r13.1 修复 |
+| r13.1 构建与 DHU | [51928114545](https://github.com/azip52/AADisplay/actions/runs/51928114545) 成功。OnePlus NE2213、Android 16、AA 18.2 下验证 480p 与 720p 分屏、车机触摸与返回、手机手势、中文输入、重连与延迟销毁。静态设置页适宽时，手机画面与 1080×540 源图 RGB 一致。AA 自带仪表盘曾提示地图加载异常 |
 | 专项实车回归 | Auto Open、原生布局切换、DPI 和重连的完整回归仍待确认 |
 | 上游 DHU/设备记录 | 仅为上游证据，不能替代本仓库在用户车机上的测试 |
 
@@ -309,7 +313,7 @@ rg -n "Waze|GoogleMaps|DisableWaze|DisableGoogle|queryIntentActivities|FLAG_VIRT
 - 导航：AA 原生栏和焦点可达；返回作用于虚拟屏应用；确认等同 DPAD_CENTER；旋钮双向和步数正常。
 - 销毁：0 秒和自定义秒数；用无害标记日志验证创建前/销毁后命令顺序；不误杀配置应用和主屏前台应用。
 - 输入法：完整销毁并重建虚拟屏，在车机应用内点开文本框，确认软键盘出现在手机主屏，文字仍输入车机应用。
-- 手机预览检查全幅、平移、缩放、长按复位、点击收起、应用内双指与 IME，确认没有按钮或遗留空白。另验侧栏导航与单击、双击最近任务。
+- 手机预览检查全幅、平移、缩放、长按复位、点击收起、应用内双指与 IME，确认画面下方只有一个独立主页键，点击能在虚拟屏启动默认应用。侧栏不应再有返回、主页和多任务键。
 - 配置：重启后保存有效；日夜激活状态可读；模块/系统加载版本显示准确。
 - 显示参数：实际生效宽高和密度符合当前配置；完整销毁后重建再比较不同配置，分别记录原生和增强模式的渲染尺寸及输入坐标。
 - 文档：APK、README、CHANGELOG 与验证结论一致。

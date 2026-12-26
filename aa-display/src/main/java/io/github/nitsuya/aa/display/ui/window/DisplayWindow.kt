@@ -13,7 +13,6 @@ import android.provider.Settings
 import android.view.*
 import androidx.core.view.ViewCompat
 import androidx.core.view.allViews
-import androidx.recyclerview.widget.LinearLayoutManager
 import com.github.kyuubiran.ezxhelper.utils.tryOrNull
 import io.github.nitsuya.aa.display.BuildConfig
 import io.github.nitsuya.aa.display.R
@@ -26,7 +25,6 @@ import io.github.nitsuya.aa.display.xposed.hook.AndroidHook
 import io.github.nitsuya.aa.display.xposed.log
 import io.github.nitsuya.aa.display.xposed.util.Instances
 import io.github.nitsuya.aa.display.xposed.util.RomUtil
-import kotlinx.coroutines.*
 import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.math.sqrt
@@ -35,13 +33,10 @@ import kotlin.math.sqrt
 class DisplayWindow(
       private val mContext: Context
     , private val displayAdapter: AaVirtualDisplayAdapter
-    , private var source: RenderSize
+    , source: RenderSize
 ): View.OnTouchListener {
     companion object { private const val TAG = "AADisplay_DisplayWindow" }
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    private var tasksJob: Job? = null
-    private var recentTap: Job? = null
-    private lateinit var preview: MirrorPreview
+    private val preview: MirrorPreview
     private var monitoring = false
     private var disconnected = false
 
@@ -137,7 +132,6 @@ class DisplayWindow(
         val binding = requireNotNull(mMirrorBinding)
         preview = MirrorPreview(binding, displayAdapter, source) { showController() }
         binding.svMirror.visibility = View.GONE
-        configureTasks(binding)
         mControllerBinding?.apply {
             root.allViews.forEach {
                 it.setOnTouchListener(this@DisplayWindow)
@@ -154,44 +148,10 @@ class DisplayWindow(
                     toggleDisplayPower(false)
                 }
             }
-            ibMirrorDisplay.setOnClickListener { showMirror(false) }
+            ibMirrorDisplay.setOnClickListener { showMirror() }
             ibMirrorDisplay.setOnLongClickListener { collapseController(); true }
-            ibBack.setOnClickListener { displayAdapter.onPressKey(KeyEvent.KEYCODE_BACK) }
-            ibHome.setOnClickListener { displayAdapter.startLauncher() }
-            ibRecent.setOnClickListener {
-                if (recentTap?.isActive == true) {
-                    recentTap?.cancel()
-                    displayAdapter.moveSecondTaskToFront()
-                } else {
-                    recentTap = scope.launch {
-                        delay(ViewConfiguration.getDoubleTapTimeout().toLong())
-                        if (mControllerStatus && !disconnected) showMirror(true)
-                    }
-                }
-            }
         }
         resume(source)
-    }
-
-    private fun configureTasks(binding: WindowMirrorBinding) = with(binding) {
-        val left = DisplayRecyclerViewAdapter(rvRecentTaskLeft) { showController() }
-        val right = DisplayRecyclerViewAdapter(rvRecentTaskRight) { showController() }
-        left.otherAdapter = right
-        right.otherAdapter = left
-        rvRecentTaskLeft.layoutManager = LinearLayoutManager(mContext)
-        rvRecentTaskRight.layoutManager = LinearLayoutManager(mContext)
-        rvRecentTaskLeft.adapter = left
-        rvRecentTaskRight.adapter = right
-        llRecentTask.setOnClickListener { showController() }
-        listOf(rvRecentTaskLeft, rvRecentTaskRight).forEach { list ->
-            list.setOnTouchListener { _, event ->
-                if (event.actionMasked == MotionEvent.ACTION_UP &&
-                    list.findChildViewUnder(event.x, event.y) == null) {
-                    showController()
-                    true
-                } else false
-            }
-        }
     }
 
     private fun initLayoutParams() {
@@ -235,7 +195,6 @@ class DisplayWindow(
     }
 
     fun resume(size: RenderSize) {
-        source = size
         preview.resize(size)
         disconnected = false
         if (!monitoring) {
@@ -245,7 +204,7 @@ class DisplayWindow(
         mControllerBinding?.apply {
             tvDestroyTime.setOnClickListener(null)
             tvDestroyTime.visibility = View.GONE
-            listOf(ibMirrorDisplay, ibHome, ibBack, ibRecent).forEach { it.visibility = View.VISIBLE }
+            ibMirrorDisplay.visibility = View.VISIBLE
         }
         if (!mMirrorStatus) showController()
     }
@@ -259,10 +218,9 @@ class DisplayWindow(
 
     fun disconnect(finish: () -> Unit) {
         disconnected = true
-        recentTap?.cancel()
         releaseMonitor()
         mControllerBinding?.apply {
-            listOf(ibMirrorDisplay, ibHome, ibBack, ibRecent).forEach { it.visibility = View.GONE }
+            ibMirrorDisplay.visibility = View.GONE
             tvDestroyTime.visibility = View.VISIBLE
             tvDestroyTime.setOnClickListener { finish() }
         }
@@ -312,20 +270,18 @@ class DisplayWindow(
     private fun hideController(){
         if(!mControllerStatus) return
         mChangeAlphaCountDownTimer.cancel()
-        recentTap?.cancel()
         mControllerBinding?.apply {
             tryOrNull { Instances.windowManager.removeView(root) }
             mControllerStatus = false
         }
     }
 
-    private fun showMirror(tasks: Boolean) {
+    private fun showMirror() {
         if (mMirrorStatus || disconnected) return
         val binding = mMirrorBinding ?: return
         hideController()
         with(binding) {
-            llRecentTask.visibility = if (tasks) View.VISIBLE else View.GONE
-            if (!tasks) preview.open()
+            preview.open()
             if (runCatching { Instances.windowManager.addView(root, mMirrorLayoutParams) }
                     .onFailure { log(TAG, "Preview attach failed", it) }.isFailure) {
                 preview.close()
@@ -334,23 +290,15 @@ class DisplayWindow(
             }
             mMirrorStatus = true
             root.requestApplyInsets()
-            if (tasks) tasksJob = scope.launch {
-                val result = withContext(Dispatchers.IO) { displayAdapter.getRecentTask() }
-                (rvRecentTaskLeft.adapter as DisplayRecyclerViewAdapter).setItems(result.virtualDisplay)
-                (rvRecentTaskRight.adapter as DisplayRecyclerViewAdapter).setItems(result.mainDisplay)
-            }
         }
     }
 
     private fun hideMirror() {
         if (!mMirrorStatus) return
         mMirrorStatus = false
-        tasksJob?.cancel()
         preview.close()
         mMirrorBinding?.apply {
             tryOrNull { Instances.windowManager.removeView(root) }
-            (rvRecentTaskLeft.adapter as DisplayRecyclerViewAdapter).clearItem()
-            (rvRecentTaskRight.adapter as DisplayRecyclerViewAdapter).clearItem()
         }
     }
 
@@ -373,8 +321,6 @@ class DisplayWindow(
         mControllerBinding?.apply {
             cvPanel.visibility = if (mControllerCollapsed) View.GONE else View.VISIBLE
             cvHandle.visibility = if (mControllerCollapsed) View.VISIBLE else View.GONE
-            llPanel.visibility = if (mControllerCollapsed) View.GONE else View.VISIBLE
-            ibExpand.visibility = View.GONE
         }
     }
 
@@ -423,7 +369,6 @@ class DisplayWindow(
 
     fun close() {
         releaseMonitor()
-        scope.cancel()
         mChangeAlphaCountDownTimer.cancel()
         hideMirror()
         hideController()

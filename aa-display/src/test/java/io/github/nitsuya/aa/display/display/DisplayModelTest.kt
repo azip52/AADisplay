@@ -62,6 +62,37 @@ class DisplayModelTest {
         assertTrue(tall.frame.top >= area.top + 156)
     }
 
+    @Test fun homeFollowsVisibleFrameWithoutChangingPhoneScale() {
+        val v = Viewport(source, area, 156, homeSize = 144, homeGap = 30)
+        val initial = v.frame
+        assertEquals(RectPx(0, 690, 1080, 540), initial)
+        assertEquals(RectPx(468, 1260, 144, 144), v.homeBounds(initial))
+        v.move(-320f, 120f)
+        assertEquals(RectPx(308, 1380, 144, 144), v.homeBounds(v.frame))
+        v.scale(1.6f, 540f, 860f)
+        for (dx in listOf(-10000f, 20000f)) {
+            v.move(dx, 10000f)
+            val button = v.homeBounds(v.frame)
+            assertTrue(button.left >= area.left && button.right <= area.right)
+            assertEquals(v.frame.bottom + 30, button.top)
+            assertEquals(area.bottom, button.bottom)
+        }
+        v.reset()
+        assertEquals(initial, v.frame)
+    }
+
+    @Test fun tallPreviewFitsHomeAndCanPanToItAfterZoom() {
+        val bounds = RectPx(36, 72, 920, 1420)
+        val v = Viewport(RenderSize(720, 1920, 192), bounds, 156, 144, 30)
+        assertEquals(bounds.top + 156, v.frame.top)
+        assertEquals(bounds.bottom, v.homeBounds(v.frame).bottom)
+        v.scale(2f, 480f, 650f)
+        v.move(0f, -10000f)
+        assertEquals(bounds.bottom, v.homeBounds(v.frame).bottom)
+        v.move(0f, 10000f)
+        assertEquals(bounds.top + 156, v.frame.top)
+    }
+
     @Test fun delayedSurfaceAndFragmentCallbacks() {
         val lease = OutputLease()
         assertTrue(lease.offer(10, 11))

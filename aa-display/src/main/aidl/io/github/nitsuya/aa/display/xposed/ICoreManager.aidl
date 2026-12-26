@@ -1,7 +1,6 @@
 package io.github.nitsuya.aa.display.xposed;
 
 import android.view.Surface;
-import android.view.SurfaceControl;
 import io.github.nitsuya.aa.display.xposed.IVirtualDisplayCreatedListener;
 import io.github.nitsuya.aa.display.model.RecentTask;
 
@@ -27,9 +26,6 @@ interface ICoreManager {
     void touch(long revision, in MotionEvent motionEvent);
     void toggleDisplayPower();
     void displayPower(boolean displayPower);
-
-    void addMirror(in SurfaceControl surfaceControl);
-    void removeMirror(in SurfaceControl surfaceControl);
 
     RecentTask getRecentTask();
 

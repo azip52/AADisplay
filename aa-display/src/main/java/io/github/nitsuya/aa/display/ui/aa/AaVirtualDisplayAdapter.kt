@@ -27,6 +27,7 @@ import io.github.nitsuya.aa.display.xposed.IShellManager
 import io.github.nitsuya.aa.display.xposed.log
 import io.github.nitsuya.aa.display.xposed.util.Instances
 import io.github.nitsuya.aa.display.display.RenderSize
+import io.github.nitsuya.aa.display.display.canMirrorToPhone
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -60,7 +61,7 @@ class AaVirtualDisplayAdapter(
     lateinit var mVirtualDisplay: VirtualDisplay
         private set
     private lateinit var mDisplayWindowManager: WindowManager
-    private val mForceView = View(context)
+    private lateinit var mForceView: View
     private val connected = CompletableDeferred<IShellManager>()
     private var bound = false
     private var shell: IShellManager? = null
@@ -136,7 +137,13 @@ class AaVirtualDisplayAdapter(
         } catch (e : Throwable){
             log(TAG, "设置虚拟屏幕参数失败: ", e)
         }
-        mDisplayWindowManager = context.createDisplayContext(mVirtualDisplay.display).createWindowContext(mVirtualDisplay.display, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null).getSystemService(WindowManager::class.java).apply {
+        // ViewRoot can update a view's Context on a display change. Keep both the view
+        // and its window manager scoped to this display, isolated from the phone UI.
+        val orientationContext = context.createWindowContext(
+            mVirtualDisplay.display, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null
+        )
+        mForceView = View(orientationContext)
+        mDisplayWindowManager = requireNotNull(orientationContext.getSystemService(WindowManager::class.java)).apply {
             addView(
                 mForceView,
                 WindowManager.LayoutParams(
@@ -220,8 +227,17 @@ class AaVirtualDisplayAdapter(
         })
     }
 
-    fun addMirror(parent: SurfaceControl): Boolean {
-        if (!parent.isValid || mDisplayId == Display.INVALID_DISPLAY) return false
+    fun addMirror(view: SurfaceView): Boolean {
+        // Verify the attached host, not just its requested display, before creating any layer.
+        val host = view.display?.takeIf { it.isValid }?.displayId
+        val contextId = view.context.display?.displayId
+        if (!view.isAttachedToWindow || !canMirrorToPhone(mDisplayId, host, contextId)) {
+            log(TAG, "Rejected mirror source=$mDisplayId host=$host context=$contextId")
+            return false
+        }
+        val parent = view.surfaceControl
+        if (!parent.isValid) return false
+        log(TAG, "Phone mirror source=$mDisplayId host=$host context=$contextId")
         if (mirrors[parent]?.isValid == true) return true
         val sc = SurfaceControl::class.java.newInstance(args(), argTypes()) as SurfaceControl
         try {

@@ -7,6 +7,18 @@ class DisplayModelTest {
     private val source = RenderSize(1080, 540, 143)
     private val area = RectPx(0, 80, 1080, 2200)
 
+    @Test fun mirrorRequiresAnAttachedPhoneAndADifferentSource() {
+        assertTrue(canMirrorToPhone(22, 0, 0))
+        assertFalse(canMirrorToPhone(22, 22, 22))
+        assertFalse(canMirrorToPhone(22, 22, 0))
+        assertFalse(canMirrorToPhone(22, 0, 22))
+        assertFalse(canMirrorToPhone(22, 7, 7))
+        assertFalse(canMirrorToPhone(22, null, 0))
+        assertFalse(canMirrorToPhone(22, 0, null))
+        assertFalse(canMirrorToPhone(0, 0, 0))
+        assertFalse(canMirrorToPhone(-1, 0, 0))
+    }
+
     @Test fun actualCarProfile() {
         assertEquals(source, RenderSize.choose(800, 400, 0, 1080, true))
         assertEquals(RenderSize(800, 400, 106), RenderSize.choose(800, 400, 0, 1080, false))

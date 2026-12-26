@@ -203,7 +203,7 @@ internal class MirrorPreview(
         val target = surface.surfaceControl
         if (parent === target) return
         detach()
-        if (runCatching { adapter.addMirror(target) }.getOrDefault(false)) {
+        if (runCatching { adapter.addMirror(surface) }.getOrDefault(false)) {
             parent = target
         } else {
             root.post { if (showing && parent == null) exit() }

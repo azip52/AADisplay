@@ -27,6 +27,10 @@ data class RectPx(val left: Int, val top: Int, val width: Int, val height: Int) 
     fun sourceY(local: Float, source: RenderSize) = local * source.height / height
 }
 
+/** Android's default display is 0. Mirroring a display into itself creates a compositor cycle. */
+internal fun canMirrorToPhone(sourceId: Int, hostId: Int?, contextId: Int?) =
+    sourceId > 0 && hostId == 0 && contextId == hostId
+
 /** Floating point gesture state, with a single quantization step for composition. */
 class Viewport(
     val source: RenderSize,

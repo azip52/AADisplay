@@ -166,7 +166,12 @@ class CoreManagerService private constructor(): ICoreManager.Stub() {
         check(request.surface.isValid && lease.accepts(request.revision))
         if (create) {
             adapter.create(size, request.surface)
-            window = DisplayWindow(CommonContextWrapper.createAppCompatContext(systemContext), adapter, size)
+            // Never let a resize of the virtual display retarget the phone overlay.
+            val phone = requireNotNull(Instances.displayManager.getDisplay(Display.DEFAULT_DISPLAY))
+            val phoneContext = systemContext.createWindowContext(
+                phone, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null
+            )
+            window = DisplayWindow(CommonContextWrapper.createAppCompatContext(phoneContext), adapter, size)
             adapter.startLauncher()
         } else {
             adapter.attach(size, request.surface)
@@ -329,18 +334,6 @@ class CoreManagerService private constructor(): ICoreManager.Stub() {
     override fun displayPower(displayPower: Boolean) {
         scope.launch {
             window?.toggleDisplayPower(displayPower)
-        }
-    }
-
-    override fun addMirror(surfaceControl: SurfaceControl) {
-        scope.launch {
-            mAaVirtualDisplayAdapter?.addMirror(surfaceControl)
-        }
-    }
-
-    override fun removeMirror(surfaceControl: SurfaceControl){
-        scope.launch {
-            mAaVirtualDisplayAdapter?.removeMirror(surfaceControl)
         }
     }
 

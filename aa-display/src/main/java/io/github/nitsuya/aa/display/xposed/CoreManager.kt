@@ -7,7 +7,6 @@ import android.os.ServiceManager
 import android.util.Log
 import android.view.MotionEvent
 import android.view.Surface
-import android.view.SurfaceControl
 import io.github.nitsuya.aa.display.model.RecentTask
 import io.github.nitsuya.template.bases.runIO
 import java.lang.reflect.InvocationHandler
@@ -108,14 +107,6 @@ object CoreManager : ICoreManager, DeathRecipient {
 
     override fun displayPower(displayPower: Boolean) {
         getService()?.displayPower(displayPower)
-    }
-
-    override fun addMirror(surfaceControl: SurfaceControl) {
-        getService()?.addMirror(surfaceControl)
-    }
-
-    override fun removeMirror(surfaceControl: SurfaceControl){
-        getService()?.removeMirror(surfaceControl)
     }
 
     override fun getRecentTask(): RecentTask? {

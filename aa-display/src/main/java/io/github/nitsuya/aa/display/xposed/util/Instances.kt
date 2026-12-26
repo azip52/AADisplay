@@ -16,7 +16,6 @@ import android.os.PowerManagerHidden
 import android.os.ServiceManager
 import android.os.UserManager
 import android.view.IWindowManager
-import android.view.WindowManager
 import com.android.internal.statusbar.IStatusBarService
 import dev.rikka.tools.refine.Refine
 
@@ -30,7 +29,6 @@ object Instances {
 
     val displayManager:        DisplayManager         by lazy { mContext.getSystemService(DisplayManager::class.java) }
 
-    val windowManager:         WindowManager          by lazy { mContext.getSystemService(WindowManager::class.java) }
     val iWindowManager:        IWindowManager         by lazy { IWindowManager.Stub.asInterface(ServiceManager.getService(Context.WINDOW_SERVICE)) }
 
     val powerManager:          PowerManager           by lazy { mContext.getSystemService(PowerManager::class.java) }

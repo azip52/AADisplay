@@ -36,6 +36,7 @@ class DisplayWindow(
     , source: RenderSize
 ): View.OnTouchListener {
     companion object { private const val TAG = "AADisplay_DisplayWindow" }
+    private val phoneWindows = requireNotNull(mContext.getSystemService(WindowManager::class.java))
     private val preview: MirrorPreview
     private var monitoring = false
     private var disconnected = false
@@ -257,7 +258,7 @@ class DisplayWindow(
         }
         if(mControllerStatus) return
         mControllerBinding?.apply {
-            if (runCatching { Instances.windowManager.addView(root, mControllerLayoutParams) }
+            if (runCatching { phoneWindows.addView(root, mControllerLayoutParams) }
                     .onFailure { log(TAG, "Controller attach failed", it) }.isFailure) return
             applyControllerCollapsedState()
             root.post {
@@ -271,18 +272,18 @@ class DisplayWindow(
         if(!mControllerStatus) return
         mChangeAlphaCountDownTimer.cancel()
         mControllerBinding?.apply {
-            tryOrNull { Instances.windowManager.removeView(root) }
+            tryOrNull { phoneWindows.removeView(root) }
             mControllerStatus = false
         }
     }
 
     private fun showMirror() {
-        if (mMirrorStatus || disconnected) return
+        if (mMirrorStatus || disconnected || mContext.display?.displayId != Display.DEFAULT_DISPLAY) return
         val binding = mMirrorBinding ?: return
         hideController()
         with(binding) {
             preview.open()
-            if (runCatching { Instances.windowManager.addView(root, mMirrorLayoutParams) }
+            if (runCatching { phoneWindows.addView(root, mMirrorLayoutParams) }
                     .onFailure { log(TAG, "Preview attach failed", it) }.isFailure) {
                 preview.close()
                 showController()
@@ -298,7 +299,7 @@ class DisplayWindow(
         mMirrorStatus = false
         preview.close()
         mMirrorBinding?.apply {
-            tryOrNull { Instances.windowManager.removeView(root) }
+            tryOrNull { phoneWindows.removeView(root) }
         }
     }
 
@@ -348,7 +349,7 @@ class DisplayWindow(
             0,
             (displayMetrics.heightPixels - visibleHeight).coerceAtLeast(0)
         )
-        tryOrNull { Instances.windowManager.updateViewLayout(binding.root, mControllerLayoutParams) }
+        tryOrNull { phoneWindows.updateViewLayout(binding.root, mControllerLayoutParams) }
     }
 
     private fun getControllerVisibleWidth(binding: WindowControllerBinding): Int {
@@ -409,7 +410,7 @@ class DisplayWindow(
                             v.setTag(R.id.drag_distance, dragSumDistance)
                         }
                     }
-                    Instances.windowManager.updateViewLayout(root, mControllerLayoutParams.apply {
+                    phoneWindows.updateViewLayout(root, mControllerLayoutParams.apply {
                         x = (dragMoveX - dragLastX + x).toInt()
                         y = (dragMoveY - dragLastY + y).toInt()
                     })

@@ -12,9 +12,9 @@ interface ICoreManager {
     int getUid();
     long getBuildTime();
 
-    void onCreateDisplay(int with, int height, int densityDpi, in Surface surface, IVirtualDisplayCreatedListener listener);
-    void setDisplaySurface(in Surface surface);
-    void onDestroyDisplay();
+    void onCreateDisplay(long owner, long revision, int width, int height, int densityDpi, in Surface surface, IVirtualDisplayCreatedListener listener);
+    void detachDisplay(long owner, long revision);
+    void onDestroyDisplay(long owner);
 
     void startLauncher();
     void startActivity(String packageName, int userId);
@@ -24,7 +24,7 @@ interface ICoreManager {
     void moveSecondTaskToFront();
     void removeTask(int taskId);
     void pressKey(int action);
-    void touch(in MotionEvent motionEvent);
+    void touch(long revision, in MotionEvent motionEvent);
     void toggleDisplayPower();
     void displayPower(boolean displayPower);
 

@@ -6,7 +6,6 @@ import android.os.Build
 import android.os.Bundle
 import android.text.InputType
 import android.util.Log
-import android.view.LayoutInflater
 import android.view.Menu
 import android.view.MenuInflater
 import android.view.MenuItem
@@ -42,13 +41,13 @@ class MainActivity :
     }
 
     private var savedLauncherPackage = ""
+    private var savedEnhancePreview = true
     private var savedAutoOpen = false
     private var savedDelayDestroyTime = 180
     private var savedCreateVirtualDisplayBefore = ""
     private var savedDestroyVirtualDisplayAfter = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        ActivityMainBinding.inflate(LayoutInflater.from(this))
         super.onCreate(savedInstanceState)
         SharedPreferencesAccess.makeReadableForHooks(this, AADisplayConfig.ConfigName)
         addMenuProvider(this, this)
@@ -56,6 +55,7 @@ class MainActivity :
 
     override fun initViews() {
         super.initViews()
+        baseBinding.switchEnhancePreview.setOnCheckedChangeListener { _, _ -> updateSaveButtonState() }
         baseBinding.switchAutoOpen.setOnCheckedChangeListener { _, _ -> updateSaveButtonState() }
         baseBinding.etLauncherPackage.inputType = InputType.TYPE_CLASS_TEXT
         baseBinding.etDelayDestroyTime.inputType = InputType.TYPE_CLASS_NUMBER
@@ -128,6 +128,8 @@ class MainActivity :
     }
 
     private fun refreshSettingControls() {
+        savedEnhancePreview = AADisplayConfig.EnhancePreview.get(appConfig)
+        baseBinding.switchEnhancePreview.isChecked = savedEnhancePreview
         savedAutoOpen = AADisplayConfig.AutoOpen.get(appConfig)
         savedLauncherPackage = AADisplayConfig.LauncherPackage.get(appConfig).orEmpty()
         savedDelayDestroyTime = AADisplayConfig.DelayDestroyTime.get(appConfig).coerceAtLeast(0)
@@ -260,6 +262,7 @@ class MainActivity :
             .putString(AADisplayConfig.DelayDestroyTime.key, delay.toString())
             .putString(AADisplayConfig.CreateVirtualDisplayBefore.key, createBefore)
             .putString(AADisplayConfig.DestroyVirtualDisplayAfter.key, destroyAfter)
+            .putBoolean(AADisplayConfig.EnhancePreview.key, baseBinding.switchEnhancePreview.isChecked)
             .putBoolean(AADisplayConfig.AutoOpen.key, baseBinding.switchAutoOpen.isChecked)
             .putBoolean(AADisplayConfig.CloseLauncherDashboard.key, false)
             .remove(AADisplayConfig.HomePackage.key)
@@ -269,6 +272,7 @@ class MainActivity :
             Toast.makeText(this, R.string.settings_saved_pref_access_failed, Toast.LENGTH_LONG).show()
             return
         }
+        savedEnhancePreview = baseBinding.switchEnhancePreview.isChecked
         savedAutoOpen = baseBinding.switchAutoOpen.isChecked
         savedLauncherPackage = launcher
         savedDelayDestroyTime = delay
@@ -279,7 +283,8 @@ class MainActivity :
     }
 
     private fun updateSaveButtonState() {
-        val changed = baseBinding.switchAutoOpen.isChecked != savedAutoOpen ||
+        val changed = baseBinding.switchEnhancePreview.isChecked != savedEnhancePreview ||
+            baseBinding.switchAutoOpen.isChecked != savedAutoOpen ||
             launcherPackage() != savedLauncherPackage ||
             delayDestroyTime() != savedDelayDestroyTime ||
             baseBinding.etCreateVirtualDisplayBefore.text?.toString().orEmpty() != savedCreateVirtualDisplayBefore ||

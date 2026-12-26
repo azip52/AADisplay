@@ -1,10 +1,10 @@
 # AADisplay 后续 AI 维护与上游同步指导手册
 
-> 更新日期：2026-12-24（Asia/Taipei）
+> 更新日期：2026-12-26（Asia/Taipei）
 >
 > 交接对象：负责维护 azip52/AADisplay 的 AI。
 >
-> 本轮收尾前核对的 master 为 `ad23bb7f96e529e9812a3453f93137ecbf7943d4`，对应 r11。
+> r13 改造基线为 `546bfbab831608d4790ce97d0641170b97fb8e31`，对应 r12。
 >
 > 本文件记录产品约束、代码现状、同步边界和验证证据。开始新任务前，完整阅读本文件及 AGENTS.md，并重新核对远程 master、源码、提交记录和 Actions。用户最新要求优先；文档与代码存在差异时，应说明差异，不能把快照当成实时状态。
 
@@ -25,8 +25,8 @@
 |---|---|
 | 应用名称 | AADisplay |
 | applicationId / namespace | io.github.nitsuya.aa.display |
-| versionName | 0.23#18.1-r12 |
-| versionCode | 3018 |
+| versionName | 0.23#18.1-r13 |
+| versionCode | 3019 |
 | compileSdk / targetSdk | 36 / 36 |
 | minSdk | 31（Android 12） |
 | 分支 | 仅保留 master |
@@ -155,17 +155,17 @@ AaVirtualDisplayAdapter 必须区分原始输入 mLauncherSpec、解析组件 mL
 
 ### 4.5 当前显示参数行为
 
-- 使用 TextureView 实际显示区域的像素宽高请求虚拟屏。
+- 按 TextureView 实际区域计算基础尺寸。默认开启 EnhancePreview，横屏源宽度在原始宽度与其 1.5 倍之间，向手机短边靠齐。源高度与基础 DPI 同比取整。TextureView 与镜像均通过局部坐标独立逆映射。
 - VirtualDisplayDpi > 50 时使用手动配置；否则按短边计算：
   `max(1, 短边像素 × 160 / 600)`，整数除法。
 - 例：720×480 → 128 dpi；1920×720 → 192 dpi；1920×1080 → 288 dpi。
 - 当前主页没有手动密度输入项；底层配置键仍存在。
 - AndroidAutoDpi 与 VirtualDisplayDpi 是不同配置，分别涉及 AA 自身与虚拟屏。
 - 创建虚拟屏已移除 PRESENTATION，保留 PUBLIC、SECURE、OWN_CONTENT_ONLY 等其他标志。
-- CoreManagerService 保留会话显示参数锁定：新会话或横竖方向变化时重新确定，同一会话重连通常沿用锁定的宽高和密度。
-- 本段是已合入代码的行为说明，不构成新增设置或重构任务。
+- r13 将显示参数、代次和倒计时集中到服务。同一视图只提交新尺寸或新 Surface，连接时采用最新有效参数，旧视图不可解绑新输出。接口变化后必须重启。
+- OnePlus NE2213 的 AA 编码记录为 800×480，底栏 80，历史缓存中有 800×400 / 106 dpi。用于 DHU 复现的高清目标为 1080×540 / 143 dpi，不能把 106 当作车机面板密度。
 
-r9 创建虚拟屏时显式请求 `DISPLAY_IME_POLICY_FALLBACK_DISPLAY`，把软键盘交给手机主屏，输入目标仍是虚拟屏应用。创建日志记录请求值与系统实际生效值，便于排查 ROM 或强制外接屏桌面模式的差异。用户确认 r9 键盘回退、r10 预览避让和 r11 固定预览操控测试通过，并在 Android Auto 18.2 上确认 r12 的顶栏拖动与缩放功能正常。r12 每次开启预览时恢复默认大小和屏幕中上方位置。轻点顶栏按钮缩放，按住顶栏任意位置可拖动，拖动会取消按钮点击。布局使用稳定的系统栏和刘海边距，键盘收放时保持位置和尺寸，触摸按实际预览尺寸换算。
+r9 创建虚拟屏时显式请求 `DISPLAY_IME_POLICY_FALLBACK_DISPLAY`，把软键盘交给手机主屏，输入目标仍是虚拟屏应用。创建日志记录请求值与系统实际生效值，便于排查 ROM 或强制外接屏桌面模式的差异。用户确认 r9 键盘回退、r10 预览避让和 r11 固定预览操控测试通过，并在 Android Auto 18.2 上确认 r12 的顶栏拖动与缩放功能正常。r13 改用无按钮预览。背景单指移动，双指缩放，长按复位，轻点收起。画面内起手交给应用。侧栏承接导航与双列任务面板。
 
 ### 4.6 自定义销毁秒数与 Shell
 
@@ -173,7 +173,7 @@ r9 创建虚拟屏时显式请求 `DISPLAY_IME_POLICY_FALLBACK_DISPLAY`，把软
 
 释放顺序必须保持：显示资源和窗口释放 → 显示 ID/密度等状态重置 → destroyVirtualDisplayAfter() → 最后解绑 ShellManager。名称为 After 的命令必须发生在实际释放之后。
 
-销毁时保护模块自身、配置应用的真实包名和手机主显示的前台应用，不能将显式组件误作包名。
+销毁使用 DESTROY_CONTENT_ON_REMOVAL，由系统清理仍在该显示器的内容。禁止根据全局任务监听记录强停整个包。
 
 ### 4.7 中文界面、配置与旧状态迁移
 
@@ -209,13 +209,14 @@ r9 创建虚拟屏时显式请求 `DISPLAY_IME_POLICY_FALLBACK_DISPLAY`，把软
 | ui/aa/AaDisplayActivity.java | 实体键、方向焦点、旋钮 |
 | ui/aa/AaVirtualDisplayAdapter.kt | 启动目标、任务追踪、输入、显示标志、销毁顺序 |
 | ui/aa/fragment/AaMainFragment.kt | TextureView、Surface、显示区域和自动密度 |
-| xposed/CoreManagerService.kt | 显示参数锁定、创建防重、会话管理 |
+| xposed/CoreManagerService.kt | 连接所有权、创建防重、会话与销毁期限 |
 | xposed/hook/aa/AaUiHook.kt | Auto Open、旧侧栏门控、圆角与解析 |
 | xposed/hook/aa/AaDpiHook.kt | AA 自身显示密度 hook |
 | util/AACarUtil.kt | 车载 SDK 管理器与启动工具 |
 | ui/main/MainActivity.kt | 中文主页、校验、保存、旧状态迁移 |
-| ui/window/DisplayWindow.kt | 控制窗口、手机预览几何与销毁倒计时 |
-| ui/window/MirrorToolbar.kt | 顶栏手势，区分按钮点击与拖动 |
+| ui/window/DisplayWindow.kt | 侧栏与窗口可见性、任务面板、倒计时显示 |
+| ui/window/MirrorPreview.kt | 镜像挂载、背景手势和按帧布局 |
+| display/DisplayModel.kt、Touch.kt | 源尺寸、预览几何、代次、倒计时及触摸转换 |
 | util/AADisplayConfig.kt | 配置键、默认值 |
 | util/SharedPreferencesAccess.kt | Hook 可读配置 |
 | service/ShellManagerService.kt | Root Shell 执行 |
@@ -274,7 +275,7 @@ rg -n "Waze|GoogleMaps|DisableWaze|DisableGoogle|queryIntentActivities|FLAG_VIRT
 - setup-android 显式设置 `packages: platform-tools`；不要去掉，否则 action 默认请求的旧 tools 包曾导致 SDK 准备失败。
 - 命令：`./gradlew :aa-display:assembleDebug :aa-display:assembleRelease --stacktrace`。
 - artifact 名称：`aa-display-debug`、`aa-display-release`。
-- APK 名称：aa-display-0.23-18.1-r12.apk（Debug 与 Release 在各自产物中）。
+- APK 名称：aa-display-0.23-18.1-r13.apk（Debug 与 Release 在各自产物中）。
 - 下载页：[主分支工作流](https://github.com/azip52/AADisplay/actions/workflows/build.yml?query=branch%3Amaster)。
 
 本地无可用 JDK/SDK 时如实说明，并使用 Actions 完成编译验证。文档变更会触发现有工作流；不为一次文档整理擅改触发规则。
@@ -307,9 +308,9 @@ rg -n "Waze|GoogleMaps|DisableWaze|DisableGoogle|queryIntentActivities|FLAG_VIRT
 - 导航：AA 原生栏和焦点可达；返回作用于虚拟屏应用；确认等同 DPAD_CENTER；旋钮双向和步数正常。
 - 销毁：0 秒和自定义秒数；用无害标记日志验证创建前/销毁后命令顺序；不误杀配置应用和主屏前台应用。
 - 输入法：完整销毁并重建虚拟屏，在车机应用内点开文本框，确认软键盘出现在手机主屏，文字仍输入车机应用。
-- 手机预览：确认每次打开恢复默认大小和屏幕中上方的位置，轻点按钮只缩放。分别从顶栏空白区、放大按钮和缩小按钮开始拖动，确认拖动不触发缩放，拖到边缘时按钮仍可用。键盘收放时预览保持原位，缩放后触摸位置正确。
+- 手机预览检查全幅、平移、缩放、长按复位、点击收起、应用内双指与 IME，确认没有按钮或遗留空白。另验侧栏导航与单击、双击最近任务。
 - 配置：重启后保存有效；日夜激活状态可读；模块/系统加载版本显示准确。
-- 显示参数：实际生效宽高和密度符合当前配置；完整销毁后重建再比较不同配置，防止会话锁定影响结论。
+- 显示参数：实际生效宽高和密度符合当前配置；完整销毁后重建再比较不同配置，分别记录原生和增强模式的渲染尺寸及输入坐标。
 - 文档：APK、README、CHANGELOG 与验证结论一致。
 
 保存必要的 logcat、截图或短视频、Actions URL、测试矩阵及未验证项。没有设备时明确写“待实车验证”，不虚构测试。

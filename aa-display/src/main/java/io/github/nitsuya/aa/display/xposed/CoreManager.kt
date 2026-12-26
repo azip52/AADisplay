@@ -20,6 +20,7 @@ object CoreManager : ICoreManager, DeathRecipient {
     private class ServiceProxy(private val obj: ICoreManager) : InvocationHandler {
         override fun invoke(proxy: Any?, method: Method, args: Array<out Any?>?): Any? {
             val result = method.invoke(obj, *args.orEmpty())
+            if (method.name == "touch") return result
             if (result == null) Log.i(TAG, "Call service method ${method.name}")
             else Log.i(TAG, "Call service method ${method.name} with result " + result.toString().take(20))
             return result
@@ -48,28 +49,21 @@ object CoreManager : ICoreManager, DeathRecipient {
         return getService()?.buildTime ?: 0
     }
 
-    override fun onCreateDisplay(with: Int, height: Int, densityDpi: Int, surface: Surface?, listener: IVirtualDisplayCreatedListener) {
+    override fun onCreateDisplay(owner: Long, revision: Long, width: Int, height: Int, densityDpi: Int, surface: Surface?, listener: IVirtualDisplayCreatedListener) {
         val remote = getService()
         if (remote == null) {
-            Log.e(TAG, "onCreateDisplay skipped; service unavailable: ${with}x$height,$densityDpi surface=${surface != null}")
+            listener.onAvailableDisplay(android.view.Display.INVALID_DISPLAY, false)
             return
         }
-        Log.i(TAG, "onCreateDisplay: ${with}x$height,$densityDpi surface=${surface != null}")
-        remote.onCreateDisplay(with, height, densityDpi, surface, listener)
+        remote.onCreateDisplay(owner, revision, width, height, densityDpi, surface, listener)
     }
 
-    override fun setDisplaySurface(surface: Surface?) {
-        val remote = getService()
-        if (remote == null) {
-            Log.e(TAG, "setDisplaySurface skipped; service unavailable: surface=${surface != null}")
-            return
-        }
-        Log.i(TAG, "setDisplaySurface: surface=${surface != null}")
-        remote.setDisplaySurface(surface)
+    override fun detachDisplay(owner: Long, revision: Long) {
+        getService()?.detachDisplay(owner, revision)
     }
 
-    override fun onDestroyDisplay() {
-        getService()?.onDestroyDisplay()
+    override fun onDestroyDisplay(owner: Long) {
+        getService()?.onDestroyDisplay(owner)
     }
 
     override fun startLauncher() {
@@ -104,8 +98,8 @@ object CoreManager : ICoreManager, DeathRecipient {
         getService()?.pressKey(action)
     }
 
-    override fun touch(motionEvent: MotionEvent) {
-        getService()?.touch(motionEvent)
+    override fun touch(revision: Long, motionEvent: MotionEvent) {
+        getService()?.touch(revision, motionEvent)
     }
 
     override fun toggleDisplayPower() {

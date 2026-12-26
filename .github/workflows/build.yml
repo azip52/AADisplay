@@ -30,8 +30,8 @@ jobs:
       - name: Install Android API 36
         run: sdkmanager "platforms;android-36" "build-tools;35.0.0"
 
-      - name: Assemble debug and release APKs
-        run: ./gradlew :aa-display:assembleDebug :aa-display:assembleRelease --stacktrace
+      - name: Test display model and assemble debug and release APKs
+        run: ./gradlew :aa-display:testDebugUnitTest :aa-display:assembleDebug :aa-display:assembleRelease --stacktrace
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4

@@ -1,9 +1,7 @@
 package io.github.nitsuya.aa.display.ui.aa
 
 import android.annotation.SuppressLint
-import android.app.ActivityManager
 import android.app.ActivityOptions
-import android.app.ITaskStackListener
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -16,7 +14,6 @@ import android.hardware.display.VirtualDisplay
 import android.os.*
 import android.view.*
 import android.window.TaskSnapshot
-import androidx.appcompat.app.AppCompatActivity
 import androidx.core.graphics.drawable.toBitmap
 import com.github.kyuubiran.ezxhelper.utils.*
 import de.robv.android.xposed.XSharedPreferences
@@ -27,16 +24,16 @@ import io.github.nitsuya.aa.display.service.ShellManagerService
 import io.github.nitsuya.aa.display.util.AADisplayConfig
 import io.github.nitsuya.aa.display.xposed.CoreManagerService
 import io.github.nitsuya.aa.display.xposed.IShellManager
-import io.github.nitsuya.aa.display.xposed.TipUtil
 import io.github.nitsuya.aa.display.xposed.log
 import io.github.nitsuya.aa.display.xposed.util.Instances
-import io.github.nitsuya.template.bases.runMain
-
+import io.github.nitsuya.aa.display.display.RenderSize
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 class AaVirtualDisplayAdapter(
-      private val context: Context
-    , private val config: XSharedPreferences?
-    , private val onReady: (suspend AaVirtualDisplayAdapter.(it:AaVirtualDisplayAdapter) -> Unit)
+    private val context: Context,
+    private val config: XSharedPreferences?
 ) {
     companion object {
         const val TAG = "AADisplay_AaVirtualDisplayAdapter"
@@ -55,69 +52,54 @@ class AaVirtualDisplayAdapter(
     /** Resolved launch activity. Resolution happens in system_server, outside app visibility limits. */
     private var mLauncherComponent: ComponentName? = null
 
-    /** Actual package name used for task tracking and teardown protection. */
-    private var mLauncherPackageName: String? = null
-
-    /** Task ID of the default launch package */
-    private var mLauncherPackageTaskId: Int? = null
-    private var mIsDestroying = false
-    private val mTrackedPackageUsers = linkedMapOf<String, MutableSet<Int>>()
-    private val mTaskStackListener = TaskStackListener()
-    var mDisplayId = Display.INVALID_DISPLAY
-    var mDensityDpi: Int = 0
-
-    private val mTransaction = SurfaceControl.Transaction()
-    private var mSurfaceControls = mutableMapOf<SurfaceControl, SurfaceControl>()
-    public lateinit var mVirtualDisplay: VirtualDisplay
+    @Volatile var mDisplayId = Display.INVALID_DISPLAY
+        private set
+    @Volatile var mDensityDpi = 0
+        private set
+    private val mirrors = mutableMapOf<SurfaceControl, SurfaceControl>()
+    lateinit var mVirtualDisplay: VirtualDisplay
+        private set
     private lateinit var mDisplayWindowManager: WindowManager
     private val mForceView = View(context)
-
-    private var mDoInit = false
-    private var mShellManager: IShellManager? = null
-    private var mServiceConnection = object: ServiceConnection {
+    private val connected = CompletableDeferred<IShellManager>()
+    private var bound = false
+    private var shell: IShellManager? = null
+    private var size: RenderSize? = null
+    private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, service: IBinder) {
-            log(TAG, "ShellManagerService connected: $name")
-            mShellManager = IShellManager.Stub.asInterface(service)
-            if(mDoInit) return
-            mDoInit = !mDoInit
-            mShellManager?.createVirtualDisplayBefore()
-            runMain {
-               onReady(this@AaVirtualDisplayAdapter)
-            }
+            connected.complete(IShellManager.Stub.asInterface(service))
         }
         override fun onServiceDisconnected(name: ComponentName) {
-            log(TAG, "ShellManagerService disconnected: $name")
-            mShellManager = null
+            if (!connected.isCompleted) onBindingDied(name)
         }
+        override fun onBindingDied(name: ComponentName) {
+            connected.completeExceptionally(IllegalStateException("Shell service unavailable"))
+        }
+        override fun onNullBinding(name: ComponentName) = onBindingDied(name)
     }
 
-    init {
+    suspend fun prepare() {
         refreshLauncherPackage("init")
-        val bound = CoreManagerService.systemContext.bindService(
-            Intent(ShellManagerService::class.java.name).apply {
-                setPackage(BuildConfig.APPLICATION_ID)
-            }
-            , mServiceConnection
-            , AppCompatActivity.BIND_AUTO_CREATE
+        bound = CoreManagerService.systemContext.bindService(
+            Intent(ShellManagerService::class.java.name).setPackage(BuildConfig.APPLICATION_ID),
+            connection, Context.BIND_AUTO_CREATE
         )
-        log(TAG, "bind ShellManagerService requested=$bound")
+        check(bound) { "Cannot bind ShellManagerService" }
+        shell = connected.await()
+        withContext(Dispatchers.IO) {
+            if (shell?.createVirtualDisplayBefore() == false) log(TAG, "Pre-display command returned false")
+        }
     }
 
-    fun setSurface(surface: Surface?){
-        if (!::mVirtualDisplay.isInitialized) {
-            log(TAG, "setSurface ignored before virtual display init: surface=${surface != null}")
-            return
-        }
-        log(TAG, "setSurface: surface=${surface != null}, display=$mDisplayId")
-        mVirtualDisplay.surface = surface
+    fun setSurface(surface: Surface?) {
+        if (::mVirtualDisplay.isInitialized) mVirtualDisplay.surface = surface
     }
 
     @SuppressLint("WrongConstant")
-    fun onConnected(width: Int, height: Int, densityDpi: Int, surface: Surface?, onVirtualDisplayCreated: ((Int) -> Unit)) {
-        mIsDestroying = false
-        mTrackedPackageUsers.clear()
+    fun create(profile: RenderSize, surface: Surface) {
+        val (width, height, densityDpi) = profile
+        size = profile
         refreshLauncherPackage("connect")
-        trackPackage(mLauncherPackageName, 0)
         val indent = Binder.clearCallingIdentity()
         try {
             mVirtualDisplay = Instances.displayManager.createVirtualDisplay(
@@ -130,7 +112,8 @@ class AaVirtualDisplayAdapter(
                     or DisplayManager.VIRTUAL_DISPLAY_FLAG_SECURE
                     // Keep this app display out of the presentation-display category.
                     or DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
-                    //or (1 shl 8) //DisplayManager.VIRTUAL_DISPLAY_FLAG_DESTROY_CONTENT_ON_REMOVAL
+                    // Finish only content still assigned to this display. Never force-stop a package.
+                    or (1 shl 8) // VIRTUAL_DISPLAY_FLAG_DESTROY_CONTENT_ON_REMOVAL
                     or (1 shl 10) //DisplayManager.VIRTUAL_DISPLAY_FLAG_TRUSTED
                     or (1 shl 11) //DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_DISPLAY_GROUP
                     or (1 shl 12) //DisplayManager.VIRTUAL_DISPLAY_FLAG_ALWAYS_UNLOCKED
@@ -153,7 +136,6 @@ class AaVirtualDisplayAdapter(
         } catch (e : Throwable){
             log(TAG, "设置虚拟屏幕参数失败: ", e)
         }
-        //mDisplayWindowManager = context.createDisplayContext(mVirtualDisplay.display).getSystemService(WindowManager::class.java).apply {
         mDisplayWindowManager = context.createDisplayContext(mVirtualDisplay.display).createWindowContext(mVirtualDisplay.display, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null).getSystemService(WindowManager::class.java).apply {
             addView(
                 mForceView,
@@ -177,98 +159,51 @@ class AaVirtualDisplayAdapter(
                 }
             )
         }
-        Instances.iActivityTaskManager.registerTaskStackListener(mTaskStackListener)
-        // Only launch the explicitly configured app; never fall back to a phone launcher.
-        startDefaultPackage()
-        onVirtualDisplayCreated(mDisplayId)
     }
 
-    fun onReconnected(width: Int, height: Int, densityDpi: Int){
-        mVirtualDisplay.resize(width, height, densityDpi)
-        mDensityDpi = densityDpi
+    fun attach(profile: RenderSize, surface: Surface) {
+        if (size != profile) {
+            val (w, h, dpi) = profile
+            val params = mForceView.layoutParams as WindowManager.LayoutParams
+            params.screenOrientation = if (w > h) ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            mVirtualDisplay.resize(w, h, dpi)
+            mDisplayWindowManager.updateViewLayout(mForceView, params)
+            mDensityDpi = dpi
+            size = profile
+        }
+        setSurface(surface)
         refreshLauncherPackage("reconnect")
-        trackPackage(mLauncherPackageName, 0)
     }
 
-    fun onDestroy() {
-        mIsDestroying = true
-        trackPackage(mLauncherPackageName, 0)
-        val protectedPackages = linkedSetOf<String>().apply {
-            add(BuildConfig.APPLICATION_ID)
-            mLauncherPackageName?.let { add(it) }
-            addAll(getForegroundPackagesOnDisplay(Display.DEFAULT_DISPLAY))
-        }
-        tryOrNull { Instances.iActivityTaskManager.unregisterTaskStackListener(mTaskStackListener) }
-        tryOrNull {
-            val taskInfos = Instances.iActivityTaskManager.getAllRootTaskInfosOnDisplay(mDisplayId)
-            taskInfos.forEach { task ->
-                trackPackageFromTask(task)
-                removeTask(task.taskId)
-            }
-            mTrackedPackageUsers
-                .filterKeys { pkg -> pkg.isNotBlank() && !protectedPackages.contains(pkg) }
-                .forEach { (pkg, userIds) ->
-                    userIds.ifEmpty { mutableSetOf(0) }.forEach { userId ->
-                        try {
-                            Instances.activityManagerHidden.forceStopPackageAsUser(pkg, userId)
-                            log(TAG, "onDestroy forceStop: $pkg (user=$userId)")
-                        } catch (e: Throwable) {
-                            log(TAG, "onDestroy forceStop failed: $pkg (user=$userId)", e)
-                        }
-                    }
-                }
-            mTrackedPackageUsers.clear()
-        }
-        tryOrNull {
-            if(mDisplayId != Display.INVALID_DISPLAY) {
-                // Second pass after initial removals to catch tasks recreated during teardown races.
-                val remains = Instances.iActivityTaskManager.getAllRootTaskInfosOnDisplay(mDisplayId)
-                remains.forEach { task ->
-                    removeTask(task.taskId)
-                }
-            }
-        }
-        mSurfaceControls.values.forEach { it.release() }
-        mSurfaceControls.clear()
-        tryOrNull { mDisplayWindowManager.removeView(mForceView) }
-        tryOrNull {
-            if (::mVirtualDisplay.isInitialized) {
-                mVirtualDisplay.release()
-            }
-        }
+    fun release(): kotlinx.coroutines.Job? {
+        mirrors.keys.toList().forEach(::removeMirror)
+        if (::mDisplayWindowManager.isInitialized) tryOrNull { mDisplayWindowManager.removeView(mForceView) }
+        val created = ::mVirtualDisplay.isInitialized
+        val released = runCatching { if (created) mVirtualDisplay.release() }
+            .onFailure { log(TAG, "Display release failed", it) }.isSuccess
+        log(TAG, "display released id=$mDisplayId success=$released")
         mDisplayId = Display.INVALID_DISPLAY
         mDensityDpi = 0
-
-        // Keep the service bound until the display has actually been released: this command is
-        // explicitly named "after destroying virtual display" and may rely on that state.
-        try {
-            mShellManager?.destroyVirtualDisplayAfter()
-        } catch (e: Throwable) {
-            log(TAG, "onDestroy destroyVirtualDisplayAfter ignored:", e)
-        } finally {
-            tryOrNull { CoreManagerService.systemContext.unbindService(mServiceConnection) }
-            mShellManager = null
+        // Keep the binding through the post-display command. Do not block system_server's UI.
+        val service = shell
+        fun unbind() {
+            if (bound) tryOrNull { CoreManagerService.systemContext.unbindService(connection) }
+            bound = false
         }
-    }
-
-    private fun getForegroundPackagesOnDisplay(displayId: Int): Set<String> {
-        val tasks = try {
-            Instances.iActivityTaskManager.getAllRootTaskInfosOnDisplay(displayId)
-        } catch (_: Throwable) {
-            emptyList()
+        if (created && released && service != null) {
+            return io.github.nitsuya.template.bases.runIO {
+                try {
+                    service.destroyVirtualDisplayAfter()
+                } catch (e: Throwable) {
+                    log(TAG, "Post-display command failed", e)
+                } finally {
+                    unbind()
+                }
+            }
         }
-        if (tasks.isEmpty()) return emptySet()
-        val topMost = tasks.firstOrNull { it.topActivity != null }
-        val packages = linkedSetOf<String>()
-        topMost?.topActivity?.packageName?.let { pkg ->
-            if (pkg.isNotBlank()) packages.add(pkg)
-        }
-        runCatching {
-            topMost?.getObjectAs("baseActivity", ComponentName::class.java) as? ComponentName
-        }.getOrNull()?.packageName?.let { pkg ->
-            if (pkg.isNotBlank()) packages.add(pkg)
-        }
-        return packages
+        unbind()
+        return null
     }
 
     fun onTouch(event: MotionEvent) = injectInputEvent(event)
@@ -285,43 +220,36 @@ class AaVirtualDisplayAdapter(
         })
     }
 
-    fun addMirror(surfaceControl: SurfaceControl){
+    fun addMirror(parent: SurfaceControl): Boolean {
+        if (!parent.isValid || mDisplayId == Display.INVALID_DISPLAY) return false
+        if (mirrors[parent]?.isValid == true) return true
         val sc = SurfaceControl::class.java.newInstance(args(), argTypes()) as SurfaceControl
-        try{
-            if(!Instances.iWindowManager.mirrorDisplay(mDisplayId, sc)){
-                sc.release()
-                return
-            }
-        } catch (e: Throwable){
-            TipUtil.showToast("addMirror error: ${e.message}")
-            log(TAG, "addMirror error:", e)
-            sc.release()
-            return
-        }
-        if (!sc.isValid) {
-            sc.release()
-            TipUtil.showToast("addMirror not Valid")
-            return
-        }
         try {
-            mTransaction
-                .apply {
-                    invokeMethod("show", args(sc), argTypes(SurfaceControl::class.java))
-                }
-                .reparent(sc, surfaceControl)
-                .apply()
-        } catch (e: Throwable){
-            log(TAG, "addMirror show error:", e)
-            return
+            if (!Instances.iWindowManager.mirrorDisplay(mDisplayId, sc) || !sc.isValid) return false
+            SurfaceControl.Transaction().use { tx ->
+                tx.invokeMethod("show", args(sc), argTypes(SurfaceControl::class.java))
+                tx.reparent(sc, parent).apply()
+            }
+            mirrors[parent] = sc
+            return true
+        } catch (e: Throwable) {
+            log(TAG, "Cannot attach mirror", e)
+            return false
+        } finally {
+            if (mirrors[parent] !== sc) sc.release()
         }
-        mSurfaceControls.put(surfaceControl, sc)?.release()
     }
 
-    fun removeMirror(surfaceControl: SurfaceControl){
-        mSurfaceControls.remove(surfaceControl)?.also {sc ->
-            mTransaction.apply {
-                invokeMethod("remove", args(sc), argTypes(SurfaceControl::class.java))
-            }.apply()
+    fun removeMirror(parent: SurfaceControl) {
+        val sc = mirrors.remove(parent) ?: return
+        try {
+            SurfaceControl.Transaction().use { tx ->
+                tx.invokeMethod("remove", args(sc), argTypes(SurfaceControl::class.java))
+                tx.apply()
+            }
+        } catch (e: Throwable) {
+            log(TAG, "Cannot detach mirror", e)
+        } finally {
             sc.release()
         }
     }
@@ -353,11 +281,12 @@ class AaVirtualDisplayAdapter(
             log(TAG, "startDefaultPackage skipped: no configured package")
             return
         }
-        if(mLauncherPackageTaskId != null){
-            moveTaskToFront(mLauncherPackageTaskId!!)
-        } else {
-            startActivity(componentName, 0)
-        }
+        val task = runCatching {
+            Instances.iActivityTaskManager.getAllRootTaskInfosOnDisplay(mDisplayId).firstOrNull {
+                it.baseActivity == componentName || it.topActivity == componentName
+            }
+        }.getOrNull()
+        if (task == null || !moveTaskToFront(task.taskId)) startActivity(componentName, 0)
     }
 
     fun startActivity(packageName: String, userId: Int): Boolean{
@@ -404,11 +333,9 @@ class AaVirtualDisplayAdapter(
         val component = configured?.let(::resolveLaunchComponent)
         if (mLauncherSpec != configured || mLauncherComponent != component) {
             log(TAG, "launcher[$reason]: configured=${configured.orEmpty()}, resolved=${component?.flattenToShortString().orEmpty()}")
-            mLauncherPackageTaskId = null
         }
         mLauncherSpec = configured
         mLauncherComponent = component
-        mLauncherPackageName = component?.packageName
     }
 
     private fun resolveLaunchComponent(launchSpec: String): ComponentName? {
@@ -447,6 +374,7 @@ class AaVirtualDisplayAdapter(
             Instances.iActivityTaskManager.moveRootTaskToDisplay(taskId, if(isVirtualDisplay) mDisplayId else 0)
         } catch (e: Throwable){
             log(TAG,"moveTaskId error:", e)
+            return false
         }
         return try {
             moveTaskToFront(taskId)
@@ -503,26 +431,6 @@ class AaVirtualDisplayAdapter(
             log(TAG, "injectInputEvent exception:", e)
             false
         }
-    }
-
-    private fun trackPackage(packageName: String?, userId: Int = 0) {
-        val pkg = packageName?.trim()?.takeIf { it.isNotEmpty() } ?: return
-        mTrackedPackageUsers.getOrPut(pkg) { linkedSetOf() }.add(userId)
-    }
-
-    private fun trackPackageFromTask(taskInfo: Any) {
-        val userId = runCatching {
-            taskInfo.getObjectAs("userId", Int::class.javaPrimitiveType) as? Int
-        }.getOrNull() ?: 0
-        runCatching {
-            taskInfo.getObjectAs("topActivity", ComponentName::class.java) as? ComponentName
-        }.getOrNull()?.packageName?.let { trackPackage(it, userId) }
-        runCatching {
-            taskInfo.getObjectAs("baseActivity", ComponentName::class.java) as? ComponentName
-        }.getOrNull()?.packageName?.let { trackPackage(it, userId) }
-        runCatching {
-            taskInfo.getObjectAs("baseIntent", Intent::class.java) as? Intent
-        }.getOrNull()?.component?.packageName?.let { trackPackage(it, userId) }
     }
 
     /**
@@ -588,81 +496,5 @@ class AaVirtualDisplayAdapter(
                 )
             }
             .filterNotNull()
-    }
-
-
-    inner class TaskStackListener : ITaskStackListener.Stub() {
-        override fun onTaskStackChanged() {}
-        override fun onActivityPinned(packageName: String?, userId: Int, taskId: Int, stackId: Int) {}
-        override fun onActivityUnpinned() {}
-        override fun onActivityRestartAttempt(task: ActivityManager.RunningTaskInfo?, homeTaskVisible: Boolean, clearedTask: Boolean, wasVisible: Boolean) {}
-        override fun onActivityForcedResizable(packageName: String?, taskId: Int, reason: Int) {}
-        override fun onActivityDismissingDockedTask() {}
-        override fun onActivityLaunchOnSecondaryDisplayFailed(taskInfo: ActivityManager.RunningTaskInfo?, requestedDisplayId: Int) {}
-        override fun onActivityLaunchOnSecondaryDisplayRerouted(taskInfo: ActivityManager.RunningTaskInfo?, requestedDisplayId: Int) {}
-        /**
-         * Called when a new task is created
-         * Record task IDs for the explicitly configured launch package.
-         */
-        override fun onTaskCreated(taskId: Int, componentName: ComponentName?) {
-            val packageName = componentName?.packageName ?: return
-            trackPackage(packageName, 0)
-            if(packageName == mLauncherPackageName) {
-                mLauncherPackageTaskId = taskId
-            }
-        }
-        
-        /**
-         * Called when a task is removed
-         * Keep the task id current; explicit AA Home is responsible for relaunching it.
-         */
-        override fun onTaskRemoved(taskId: Int) {
-            if(mIsDestroying) {
-                if(mLauncherPackageTaskId == taskId) {
-                    mLauncherPackageTaskId = null
-                }
-                return
-            }
-            if(mLauncherPackageTaskId == taskId) {
-                mLauncherPackageTaskId = null
-            }
-        }
-        override fun onTaskMovedToFront(taskInfo: ActivityManager.RunningTaskInfo) {
-            val packageName = taskInfo.topActivity?.packageName ?: return
-            val userId = runCatching {
-                taskInfo.getObjectAs("userId", Int::class.javaPrimitiveType) as? Int
-            }.getOrNull() ?: 0
-            val displayId = runCatching {
-                taskInfo.getObjectAs("displayId", Int::class.javaPrimitiveType) as? Int
-            }.getOrNull() ?: Display.INVALID_DISPLAY
-            trackPackage(packageName, userId)
-            if (packageName == mLauncherPackageName && displayId == mDisplayId) {
-                mLauncherPackageTaskId = taskInfo.taskId
-            }
-        }
-        override fun onTaskDescriptionChanged(taskInfo: ActivityManager.RunningTaskInfo) {}
-        override fun onActivityRequestedOrientationChanged(taskId: Int, requestedOrientation: Int) {}
-        override fun onTaskRemovalStarted(taskInfo: ActivityManager.RunningTaskInfo?) {}
-        override fun onTaskProfileLocked(taskInfo: ActivityManager.RunningTaskInfo?) {}
-        override fun onTaskProfileLocked(taskInfo: ActivityManager.RunningTaskInfo?, userId: Int) {}
-        override fun onTaskSnapshotChanged(taskId: Int, snapshot: TaskSnapshot?) {}
-        override fun onBackPressedOnTaskRoot(taskInfo: ActivityManager.RunningTaskInfo?) {}
-        override fun onTaskDisplayChanged(taskId: Int, newDisplayId: Int) {}
-        override fun onRecentTaskListUpdated() {}
-        override fun onRecentTaskRemovedForAddTask(taskId: Int) {}
-        override fun onRecentTaskListFrozenChanged(frozen: Boolean) {}
-        override fun onTaskFocusChanged(taskId: Int, focused: Boolean) {}
-        override fun onTaskRequestedOrientationChanged(taskId: Int, requestedOrientation: Int) {}
-        override fun onActivityRotation(displayId: Int) {}
-        override fun onTaskMovedToBack(taskInfo: ActivityManager.RunningTaskInfo?) {}
-        override fun onLockTaskModeChanged(mode: Int) {}
-        override fun onTaskSnapshotInvalidated(taskId: Int) {}
-
-        //Samsung OneUi
-        override fun onActivityDismissingSplitTask(str: String?) {}
-        override fun onOccludeChangeNotice(componentName: ComponentName?, z: Boolean) {}
-        override fun onTaskbarIconVisibleChangeRequest(componentName: ComponentName?, z: Boolean) {}
-        //Samsung OneUi 7
-        override fun onTaskWindowingModeChanged(i: Int) {}
     }
 }

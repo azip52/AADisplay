@@ -70,6 +70,35 @@
                         android:layout_alignParentEnd="true"
                         android:layout_centerVertical="true" />
                 </RelativeLayout>
+                <RelativeLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:paddingBottom="16dp">
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_toStartOf="@id/switch_enhance_preview"
+                        android:orientation="vertical">
+                        <com.google.android.material.textview.MaterialTextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/enhance_preview_title"
+                            android:textAppearance="?textAppearanceTitleMedium" />
+                        <com.google.android.material.textview.MaterialTextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:text="@string/enhance_preview_summary"
+                            android:textAppearance="?textAppearanceBodyMedium"
+                            android:textColor="?android:attr/textColorSecondary" />
+                    </LinearLayout>
+                    <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/switch_enhance_preview"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_alignParentEnd="true"
+                        android:layout_centerVertical="true" />
+                </RelativeLayout>
                 <com.google.android.material.textfield.TextInputLayout android:id="@+id/til_launcher_package" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="@string/default_launch_package_title" app:helperText="@string/default_launch_package_summary">
                     <com.google.android.material.textfield.TextInputEditText android:id="@+id/et_launcher_package" android:layout_width="match_parent" android:layout_height="wrap_content" android:singleLine="true" />
                 </com.google.android.material.textfield.TextInputLayout>

@@ -26,6 +26,10 @@
     <string name="settings_saved_pref_access_failed">设置已保存，但无法确认 Hook 是否能够读取配置</string>
     <string name="controller_open_menu">展开控制菜单</string>
     <string name="controller_hide_menu">收起控制菜单</string>
-    <string name="mirror_zoom_in">放大</string>
-    <string name="mirror_zoom_out">缩小</string>
+    <string name="enhance_preview_title">高清手机预览</string>
+    <string name="enhance_preview_summary">按手机宽度提高低分辨率横屏的渲染精度，最高 1.5 倍。保存后重新连接生效，如遇卡顿或画面异常可关闭。</string>
+    <string name="controller_back">虚拟屏返回</string>
+    <string name="controller_home">打开默认应用</string>
+    <string name="controller_recent">最近任务，双击切换到上一个任务</string>
+    <string name="controller_preview">打开手机预览</string>
 </resources>

@@ -1,6 +1,9 @@
 package io.github.nitsuya.aa.display.ui.aa.fragment
 
 import android.annotation.SuppressLint
+import io.github.nitsuya.aa.display.BuildConfig
+import io.github.nitsuya.aa.display.display.RenderSize
+import io.github.nitsuya.aa.display.display.remapTouch
 import android.content.*
 import android.graphics.SurfaceTexture
 import android.os.SystemClock
@@ -35,8 +38,14 @@ class AaMainFragment : BaseFragment<FragmentAaMainBinding>(FragmentAaMainBinding
 
     private var displayId: Int = Display.INVALID_DISPLAY
     private var repairDownTime = Long.MIN_VALUE
+    private var owner = 0L
+    private var revision = 0L
+    private var requested: RenderSize? = null
+    private var active: RenderSize? = null
+    private var retries = 0
+    private var fallback = false
+    private val submit = Runnable { requestDisplay() }
     private var isForeground = false
-    private var isDisplayCreateRequested = false
     private var isControlReceiverRegistered = false
     private var displaySurface: Surface? = null
     private lateinit var config: SharedPreferences
@@ -135,10 +144,12 @@ class AaMainFragment : BaseFragment<FragmentAaMainBinding>(FragmentAaMainBinding
     override fun initViews() {
         config = SharedPreferencesAccess.openForHooks(this.requireContext(), AADisplayConfig.ConfigName)
         Log.i(TAG, "initViews")
+        owner = SystemClock.elapsedRealtimeNanos()
+        retries = 0
+        fallback = false
         baseBinding.tvDisplay.surfaceTextureListener = this
-        baseBinding.tvDisplay.doOnLayout {
-            requestDisplay("layout")
-        }
+        baseBinding.tvDisplay.doOnLayout { scheduleDisplay() }
+        setupTouchForwarding()
 
         car?.disconnect()
         car = Car.createCar(this.requireContext(), carConnectionCallback).apply {
@@ -149,14 +160,7 @@ class AaMainFragment : BaseFragment<FragmentAaMainBinding>(FragmentAaMainBinding
     override fun onResume() {
         super.onResume()
         isForeground = true
-        if (this::config.isInitialized) {
-            baseBinding.tvDisplay.post {
-                if (displayId == Display.INVALID_DISPLAY) {
-                    isDisplayCreateRequested = false
-                }
-                requestDisplay("resume")
-            }
-        }
+        if (this::config.isInitialized) scheduleDisplay()
     }
 
     override fun onPause() {
@@ -164,133 +168,119 @@ class AaMainFragment : BaseFragment<FragmentAaMainBinding>(FragmentAaMainBinding
         isForeground = false
     }
 
-    override fun onDestroy() {
-        super.onDestroy()
-        Log.i(TAG, "onDestroy: displayId=$displayId")
-        clearDisplaySurface("destroy")
-        CoreApi.onDestroyDisplay()
+    override fun onDestroyView() {
+        val previous = owner
+        owner = 0
+        baseBinding.tvDisplay.surfaceTextureListener = null
+        clearSurface()
+        if (previous != 0L) runCatching { CoreApi.onDestroyDisplay(previous) }
         if (isControlReceiverRegistered) tryOrNull {
-            this@AaMainFragment.requireContext().unregisterReceiver(broadcastReceiver)
-            isControlReceiverRegistered = false
+            requireContext().unregisterReceiver(broadcastReceiver)
         }
+        isControlReceiverRegistered = false
+        displayId = Display.INVALID_DISPLAY
         car?.disconnect()
         car = null
+        carManager = null
+        super.onDestroyView()
     }
 
-    override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
-        Log.i(TAG, "onSurfaceTextureAvailable: ${width}x$height")
-        requestDisplay("surface-available")
-    }
-    override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {
-        Log.i(TAG, "onSurfaceTextureSizeChanged: ${width}x$height")
-        requestDisplay("surface-size")
-    }
+    override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) = scheduleDisplay()
+    override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) = scheduleDisplay()
+    override fun onSurfaceTextureUpdated(surface: SurfaceTexture) = Unit
+
     override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
-        Log.i(TAG, "onSurfaceTextureDestroyed")
-        clearDisplaySurface("surface-destroyed")
-        return true
-    }
-    override fun onSurfaceTextureUpdated(surface: SurfaceTexture) {}
-
-    private val displayCreatedListener = object : IVirtualDisplayCreatedListener.Stub() {
-        @SuppressLint("ClickableViewAccessibility")
-        override fun onAvailableDisplay(displayId: Int, create: Boolean) {
-            Log.i(TAG, "onAvailableDisplay: displayId=$displayId create=$create surfaceAvailable=${baseBinding.tvDisplay.isAvailable}")
-            this@AaMainFragment.displayId = displayId
-            runMain {
-                attachDisplaySurface("available")
-                setupTouchForwarding()
-                registerControlReceivers()
-            }
-        }
-    }
-
-    // Target the sw600 large-screen layout without changing the display's pixel dimensions.
-    // For example: 720x480 -> 128 dpi, 1920x720 -> 192 dpi, 1920x1080 -> 288 dpi.
-    private fun adaptiveDisplayDpi(width: Int, height: Int): Int {
-        val shortSide = minOf(width, height)
-        if (shortSide <= 0) return resources.displayMetrics.densityDpi
-        return (shortSide * 160 / 600).coerceAtLeast(1)
-    }
-
-    private fun requestDisplay(reason: String) {
-        if (!this::config.isInitialized) return
-
-        val displayWidth = baseBinding.tvDisplay.width
-        val displayHeight = baseBinding.tvDisplay.height
-        val displayDpi = AADisplayConfig.VirtualDisplayDpi.get(config).let { configured ->
-            if (configured > 50) configured
-            else adaptiveDisplayDpi(displayWidth, displayHeight)
-        }
-        Log.i(TAG, "requestDisplay[$reason]: ${displayWidth}x$displayHeight,$displayDpi available=${baseBinding.tvDisplay.isAvailable} requested=$isDisplayCreateRequested display=$displayId")
-        if (displayWidth <= 0 || displayHeight <= 0) {
-            Log.e(TAG, "requestDisplay[$reason] skipped: invalid TextureView size ${displayWidth}x$displayHeight")
-            return
-        }
-
-        val texture = baseBinding.tvDisplay.surfaceTexture
-        if (!baseBinding.tvDisplay.isAvailable || texture == null) {
-            Log.i(TAG, "requestDisplay[$reason] waiting for TextureView surface")
-            return
-        }
-
-        val surface = getOrCreateDisplaySurface(texture)
-        if (isDisplayCreateRequested && displayId == Display.INVALID_DISPLAY) {
-            Log.i(TAG, "requestDisplay[$reason] skipped: create already pending")
-            return
-        }
-
-        isDisplayCreateRequested = true
-        CoreApi.onCreateDisplay(displayWidth, displayHeight, displayDpi, surface, displayCreatedListener)
-    }
-
-    private fun attachDisplaySurface(reason: String): Boolean {
-        val texture = baseBinding.tvDisplay.surfaceTexture
-        if (!baseBinding.tvDisplay.isAvailable || texture == null) {
-            Log.i(TAG, "attachDisplaySurface[$reason] skipped: TextureView surface unavailable")
-            return false
-        }
-        val surface = getOrCreateDisplaySurface(texture)
-        Log.i(TAG, "attachDisplaySurface[$reason]: display=$displayId surface=true")
-        CoreApi.setDisplaySurface(surface)
+        if (revision != 0L) runCatching { CoreApi.detachDisplay(owner, revision) }
+        clearSurface()
         return true
     }
 
-    private fun getOrCreateDisplaySurface(texture: SurfaceTexture): Surface {
-        return displaySurface ?: Surface(texture).also {
-            displaySurface = it
-            Log.i(TAG, "created display Surface")
-        }
-    }
-
-    private fun clearDisplaySurface(reason: String) {
-        Log.i(TAG, "clearDisplaySurface[$reason]: display=$displayId surface=${displaySurface != null}")
-        CoreApi.setDisplaySurface(null)
+    private fun clearSurface() {
+        baseBinding.tvDisplay.removeCallbacks(submit)
         displaySurface?.release()
         displaySurface = null
+        revision = 0
+        requested = null
+        active = null
+    }
+
+    private fun scheduleDisplay() {
+        if (owner == 0L) return
+        baseBinding.tvDisplay.apply {
+            removeCallbacks(submit)
+            postOnAnimation(submit)
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun requestDisplay() {
+        val view = baseBinding.tvDisplay
+        val texture = view.surfaceTexture ?: return
+        if (owner == 0L || !view.isAvailable || view.width <= 0 || view.height <= 0) return
+        val metrics = android.util.DisplayMetrics()
+        requireContext().getSystemService(android.hardware.display.DisplayManager::class.java)
+            ?.getDisplay(Display.DEFAULT_DISPLAY)?.getRealMetrics(metrics)
+        val size = RenderSize.choose(view.width, view.height,
+            AADisplayConfig.VirtualDisplayDpi.get(config), minOf(metrics.widthPixels, metrics.heightPixels),
+            !fallback && AADisplayConfig.EnhancePreview.get(config))
+
+        // TextureView resets the default buffer to the view size on a layout change.
+        // The producer renders in source pixels. TextureView presents that buffer at car size.
+        texture.setDefaultBufferSize(size.width, size.height)
+        if (requested == size && displaySurface?.isValid == true) return
+        active = null
+        requested = size
+        val target = displaySurface?.takeIf { it.isValid } ?: Surface(texture).also { displaySurface = it }
+        val seq = SystemClock.elapsedRealtimeNanos()
+        revision = seq
+        Log.i(TAG, "requestDisplay car=${view.width}x${view.height} source=$size revision=$seq")
+        val callback = object : IVirtualDisplayCreatedListener.Stub() {
+            override fun onAvailableDisplay(id: Int, create: Boolean) {
+                view.post {
+                    if (owner == 0L || revision != seq || !view.isAvailable) return@post
+                    if (id == Display.INVALID_DISPLAY) {
+                        requested = null
+                        fallback = true
+                        if (retries++ < 2) view.postDelayed(submit, 750L)
+                        return@post
+                    }
+                    retries = 0
+                    displayId = id
+                    active = size
+                    registerControlReceivers()
+                    Log.i(TAG, "attached display=$id create=$create source=$size")
+                }
+            }
+        }
+        runCatching {
+            if (CoreApi.versionCode != BuildConfig.VERSION_CODE) {
+                Log.w(TAG, "Core version mismatch, restart the device after updating")
+                callback.onAvailableDisplay(Display.INVALID_DISPLAY, false)
+            } else CoreApi.onCreateDisplay(owner, seq, size.width, size.height, size.dpi, target, callback)
+        }.onFailure {
+            Log.e(TAG, "Failed to attach AA display", it)
+            callback.onAvailableDisplay(Display.INVALID_DISPLAY, false)
+        }
     }
 
     @SuppressLint("ClickableViewAccessibility")
     private fun setupTouchForwarding() {
-        baseBinding.tvDisplay.setOnTouchListener { _, e ->
-            val uptimeMillis = SystemClock.uptimeMillis()
-            if (e.action == MotionEvent.ACTION_DOWN) {
-                repairDownTime = uptimeMillis
+        baseBinding.tvDisplay.setOnTouchListener { view, event ->
+            val source = active ?: return@setOnTouchListener false
+            if (view.width == 0 || view.height == 0) return@setOnTouchListener false
+            val now = SystemClock.uptimeMillis()
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) repairDownTime = now
+            if (repairDownTime == Long.MIN_VALUE) return@setOnTouchListener false
+            val copy = remapTouch(event, view.width, view.height, source, repairDownTime, now)
+            try {
+                copy.source = InputDeviceCompat.SOURCE_TOUCHSCREEN
+                CoreApi.touch(revision, copy)
+            } finally {
+                copy.recycle()
             }
-            val pointerCoords: Array<MotionEvent.PointerCoords?> = arrayOfNulls(e.pointerCount)
-            val pointerProperties: Array<MotionEvent.PointerProperties?> = arrayOfNulls(e.pointerCount)
-            for (i in 0 until e.pointerCount) {
-                pointerCoords[i] = MotionEvent.PointerCoords().apply {
-                    e.getPointerCoords(i, this)
-                }
-                pointerProperties[i] = MotionEvent.PointerProperties().apply {
-                    e.getPointerProperties(i, this)
-                }
+            if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+                repairDownTime = Long.MIN_VALUE
             }
-            val newEvent = MotionEvent.obtain(repairDownTime, uptimeMillis, e.action, e.pointerCount, pointerProperties, pointerCoords,0,0,1.0f,1.0f,0,0,0,0)
-            newEvent.source = InputDeviceCompat.SOURCE_TOUCHSCREEN
-            CoreApi.touch(newEvent)
-            newEvent.recycle()
             true
         }
     }

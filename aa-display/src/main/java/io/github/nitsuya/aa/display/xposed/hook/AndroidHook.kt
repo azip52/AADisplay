@@ -114,7 +114,7 @@ object AndroidHook : BaseHook() {
         }
     }
     object FuckAppUseApplicationContext {
-        private val appInitUseDisplay: HashMap<String, Int> = hashMapOf()
+        private val appInitUseDisplay = java.util.concurrent.ConcurrentHashMap<String, Int>()
         private val activityTaskManagerService_startProcessAsync by lazy {
             if(!IsSystemEnv) return@lazy null
             try{
@@ -147,7 +147,7 @@ object AndroidHook : BaseHook() {
                     val activityRecord = param.args[0]
                     val displayId = activityRecord.invokeMethod("getDisplayId") as Int
                     val packageName = activityRecord.getObject("packageName") as String
-                    if(displayId == 0){
+                    if(displayId <= 0 || displayId != CoreManagerService.getDisplayId()){
                         if(appInitUseDisplay.containsKey(packageName)){
                             appInitUseDisplay.remove(packageName)
                         }
@@ -167,7 +167,7 @@ object AndroidHook : BaseHook() {
                     val packageName = (param.args[0] as String).run {
                         this.substringBeforeLast(":")
                     }
-                    if(appInitUseDisplay.containsKey(packageName)){
+                    if(appInitUseDisplay.remove(packageName) == CoreManagerService.getDisplayId()){
                         val densityDpi = CoreManagerService.getDensityDpi()
                         if(densityDpi != 0){
                             configuration.densityDpi = densityDpi

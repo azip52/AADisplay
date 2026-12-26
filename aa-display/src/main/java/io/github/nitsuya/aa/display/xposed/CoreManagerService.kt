@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.app.*
 import android.content.*
 import android.os.*
+import io.github.nitsuya.aa.display.display.*
 import android.view.*
 import com.github.kyuubiran.ezxhelper.utils.*
 import de.robv.android.xposed.XSharedPreferences
@@ -17,7 +18,6 @@ import io.github.nitsuya.template.bases.runIO
 import io.github.nitsuya.template.bases.runMain
 import io.github.qauxv.ui.CommonContextWrapper
 import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.*
 
 class CoreManagerService private constructor(): ICoreManager.Stub() {
     companion object {
@@ -49,133 +49,11 @@ class CoreManagerService private constructor(): ICoreManager.Stub() {
             }
         }
 
-        private var mDisplayWindow: DisplayWindow? = null
-        private var mAaVirtualDisplayAdapter: AaVirtualDisplayAdapter? = null
-        private var mDisplayCreateInProgress = false
-        private data class DisplayProfile(
-            val width: Int,
-            val height: Int,
-            val densityDpi: Int
-        ) {
-            val isLandscape: Boolean
-                get() = width >= height
-        }
-        private var mLockedDisplayProfile: DisplayProfile? = null
+        @Volatile private var mAaVirtualDisplayAdapter: AaVirtualDisplayAdapter? = null
 
-        private fun sanitizeDisplayProfile(width: Int, height: Int, densityDpi: Int): DisplayProfile {
-            return DisplayProfile(
-                width = width.coerceAtLeast(1),
-                height = height.coerceAtLeast(1),
-                densityDpi = densityDpi.coerceAtLeast(1)
-            )
-        }
-
-        /**
-         * Lock profile per active AA display session.
-         * - New display session: (re)learn from current size.
-         * - Reconnect within same session: keep locked size unless orientation flips.
-         */
-        private fun resolveDisplayProfile(
-            width: Int,
-            height: Int,
-            densityDpi: Int,
-            newSession: Boolean
-        ): DisplayProfile {
-            val candidate = sanitizeDisplayProfile(width, height, densityDpi)
-            val current = mLockedDisplayProfile
-            if (current == null) {
-                mLockedDisplayProfile = candidate
-                log(TAG, "displayProfile locked: ${candidate.width}*${candidate.height},${candidate.densityDpi}")
-                return candidate
-            }
-            if (newSession) {
-                if (current != candidate) {
-                    mLockedDisplayProfile = candidate
-                    log(
-                        TAG,
-                        "displayProfile relocked(new-session): ${current.width}*${current.height},${current.densityDpi} -> ${candidate.width}*${candidate.height},${candidate.densityDpi}"
-                    )
-                }
-                return mLockedDisplayProfile!!
-            }
-            if (current.isLandscape != candidate.isLandscape) {
-                mLockedDisplayProfile = candidate
-                log(
-                    TAG,
-                    "displayProfile relocked(orientation): ${current.width}*${current.height},${current.densityDpi} -> ${candidate.width}*${candidate.height},${candidate.densityDpi}"
-                )
-                return candidate
-            }
-            if (current != candidate) {
-                log(
-                    TAG,
-                    "displayProfile keep-locked(reconnect): locked=${current.width}*${current.height},${current.densityDpi}, incoming=${candidate.width}*${candidate.height},${candidate.densityDpi}"
-                )
-            }
-            return current
-        }
-
-        private fun clearDisplayProfileLock() {
-            mLockedDisplayProfile?.also {
-                log(TAG, "displayProfile cleared: ${it.width}*${it.height},${it.densityDpi}")
-            }
-            mLockedDisplayProfile = null
-        }
-
-        @SuppressLint("UnspecifiedRegisterReceiverFlag")
         fun systemReady() {
-//            systemContext.registerReceiver(CoreBroadcastReceiver, IntentFilter().apply {
-//                addAction("com.google.android.gearhead.ASSISTANT_STATE_CHANGED")
-//                addAction("com.google.android.apps.auto.carservice.service.impl.NEARBY_ACTION_STOP_PROJECTION")
-//                addAction("com.google.android.gms.car.STARTUP_LATENCY_MEASUREMENT_EVENT")
-//                addAction("com.google.android.gms.car.FRX")
-//                addAction("com.google.android.gms.car.DISCONNECTED")
-//                addAction("com.google.android.gms.car.BIND_CAR_INPUT")
-//                addAction("com.google.android.gms.car.PROJECTION_STARTED")
-//                addAction("com.google.android.gms.car.PROJECTION_ENDED")
-//                addAction("com.google.android.gms.car.FIRST_ACTIVITY")
-//            })
-
             TipUtil.init(systemContext, "[AADisplay] ")
             Instances.init(systemContext)
-
-//            runIO {
-//                try{
-//                    com.google.android.gms.car.a::class.java.invokeStaticMethod("b", args(systemContext), argTypes(Context::class.java))
-//                    val classDynamicApiFactory = com.google.android.gms.car.a::class.java.field("a", true, Class::class.java).get(null)
-//                    val instance = PathClassLoader(
-//                        "/data/local/car_sdk_impl/sdk_impl.jar",
-//                        CarSdkClassLoader(this.javaClass.classLoader)
-//                    )
-//                    instance.loadClass("com.google.android.gms.car.internal.GmsVersionChecker").invokeStaticMethod("disableGmsVersionChecks")
-//                    instance.loadClass("com.google.android.gms.car.CarVersionUtils").invokeStaticMethod("versionCheck")
-//                    classDynamicApiFactory.field("instance", true, ClassLoader::class.java).set(null, instance)
-//                    val car = Car.createCar(systemContext, object: CarConnectionCallback(){
-//                        override fun onConnected(car: Car) {
-//                            log(TAG, "AA已连接")
-//                            val carManager = car.getCarManager("car_1p")
-//                            Companion.instance?.showToast("AA carManager: ${carManager!=null} -> ${carManager?.javaClass?.name}")
-//                            log(TAG, "AA carManager: ${carManager!=null} -> ${carManager?.javaClass?.name}") //CarFirstPartyManager
-//                            Companion.instance?.showToast("AA已连接")
-//                        }
-//                        override fun onDisconnected(car: Car) {
-//                            log(TAG, "AA已断开")
-//                            Companion.instance?.showToast("AA 已断开")
-//                        }
-//                    }).apply {
-//                        connect()
-//                        log(TAG, "AA初始化完成")
-//                        Companion.instance?.showToast("AA初始化完成")
-//                    }
-//                    if(car == null){
-//                        Companion.instance?.showToast("AA初始化失败")
-//                        log(TAG, "AA初始化失败")
-//                    }
-//                } catch (e: Throwable){
-//                    Companion.instance?.showToast("AA初始化异常:" + e.message)
-//                    log(TAG, "AA初始化异常", e)
-//                }
-//            }
         }
 
         fun getDisplayId(): Int{
@@ -203,79 +81,176 @@ class CoreManagerService private constructor(): ICoreManager.Stub() {
         return BuildConfig.BUILD_TIME
     }
 
-    override fun onCreateDisplay(width: Int, height: Int, densityDpi: Int, surface: Surface?, listener: IVirtualDisplayCreatedListener){
-        runMain {
-            log(
-                TAG,
-                "onCreateDisplay request: ${width}x$height,$densityDpi surface=${surface != null} existing=${mAaVirtualDisplayAdapter != null}"
-            )
-            val profile = resolveDisplayProfile(
-                width = width,
-                height = height,
-                densityDpi = densityDpi,
-                newSession = mAaVirtualDisplayAdapter == null
-            )
-            mAaVirtualDisplayAdapter?.apply {
-                onReconnected(profile.width, profile.height, profile.densityDpi)
-                setSurface(surface)
-                mDisplayWindow?.onResume(profile.width, profile.height)
-                listener.onAvailableDisplay(this.mDisplayId, false)
-                return@runMain
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main + CoroutineExceptionHandler { _, e ->
+        log(TAG, "Display session error", e)
+    })
+    private val lease = OutputLease()
+    private var window: DisplayWindow? = null
+    private var preparing: Job? = null
+    private var closing: Job? = null
+    private var timeout: Job? = null
+    private var pending: Request? = null
+    private var client: IBinder? = null
+    private var death: IBinder.DeathRecipient? = null
+
+    private class Request(val owner: Long, val revision: Long, val size: RenderSize,
+                          val surface: Surface, val listener: IVirtualDisplayCreatedListener)
+
+    private fun unlink() {
+        death?.let { runCatching { client?.unlinkToDeath(it, 0) } }
+        death = null
+        client = null
+    }
+
+    override fun onCreateDisplay(owner: Long, revision: Long, width: Int, height: Int, densityDpi: Int,
+                                 surface: Surface?, listener: IVirtualDisplayCreatedListener) {
+        scope.launch {
+            if (surface == null || !lease.offer(owner, revision)) {
+                surface?.release()
+                return@launch
             }
-            if (mDisplayCreateInProgress) {
-                log(
-                    TAG,
-                    "onCreateDisplay ignored: display create already in progress for ${profile.width}x${profile.height},${profile.densityDpi}"
-                )
-                return@runMain
+            timeout?.cancel()
+            timeout = null
+            pending?.surface?.release()
+            pending = Request(owner, revision, RenderSize(width, height, densityDpi), surface, listener)
+            unlink()
+            val binder = listener.asBinder()
+            val recipient = IBinder.DeathRecipient {
+                scope.launch { if (client === binder) end(owner) }
             }
-            config?.apply {
-                reload()
-                log(TAG, "config: ${this.all.map { "${it.key}=${it.value}[${it.value?.javaClass?.name}]" }.joinToString() }")
-            }
-            mDisplayCreateInProgress = true
-            AaVirtualDisplayAdapter(systemContext, config){
-                try {
-                    mAaVirtualDisplayAdapter = this
-                    onConnected(profile.width, profile.height, profile.densityDpi, surface){ displayId ->
-                        listener.onAvailableDisplay(displayId, true)
-                    }
-                    mDisplayWindow?.onDestroyPromptly()
-                    mDisplayWindow = DisplayWindow(
-                        CommonContextWrapper.createAppCompatContext(systemContext),
-                        this,
-                        profile.width,
-                        profile.height,
-                        profile.densityDpi
-                    )
-                } finally {
-                    mDisplayCreateInProgress = false
+            try {
+                binder.linkToDeath(recipient, 0)
+                client = binder
+                death = recipient
+                check(width > 0 && height > 0 && densityDpi > 0 && surface.isValid)
+                config?.reload()
+                val existing = mAaVirtualDisplayAdapter
+                if (existing != null) {
+                    attachLatest(existing, false)
+                } else if (preparing == null) {
+                    prepare()
                 }
+            } catch (e: Throwable) {
+                fail(e)
             }
         }
     }
 
-    override fun setDisplaySurface(surface: Surface?){
-        runMain {
-            log(TAG, "setDisplaySurface: surface=${surface != null}, display=${mAaVirtualDisplayAdapter?.mDisplayId ?: Display.INVALID_DISPLAY}")
-            mAaVirtualDisplayAdapter?.setSurface(surface)
+    private fun prepare() {
+        preparing = scope.launch {
+            var candidate: AaVirtualDisplayAdapter? = null
+            try {
+                closing?.join()
+                if (pending == null) return@launch
+                val next = AaVirtualDisplayAdapter(systemContext, config)
+                candidate = next
+                withTimeout(15_000L) { next.prepare() }
+                if (pending == null) return@launch
+                mAaVirtualDisplayAdapter = next
+                candidate = null
+                attachLatest(next, true)
+            } catch (e: Throwable) {
+                fail(e)
+            } finally {
+                candidate?.release()
+                preparing = null
+            }
         }
     }
 
-    override fun onDestroyDisplay(){
-        runMain {
-            mDisplayWindow?.onDestroy {
-                mAaVirtualDisplayAdapter?.onDestroy()
-                mDisplayWindow = null
-                mAaVirtualDisplayAdapter = null
-                mDisplayCreateInProgress = false
-                clearDisplayProfileLock()
+    private fun attachLatest(adapter: AaVirtualDisplayAdapter, create: Boolean) {
+        val request = pending ?: return
+        val size = request.size
+        check(request.surface.isValid && lease.accepts(request.revision))
+        if (create) {
+            adapter.create(size, request.surface)
+            window = DisplayWindow(CommonContextWrapper.createAppCompatContext(systemContext), adapter, size)
+            adapter.startLauncher()
+        } else {
+            adapter.attach(size, request.surface)
+            window?.resume(size)
+        }
+        log(TAG, "displayProfile revision=${request.revision} id=${adapter.mDisplayId} source=$size create=$create")
+        request.listener.onAvailableDisplay(adapter.mDisplayId, create)
+        // setSurface holds the parcelled Surface until the next attach or detach.
+        if (output !== request.surface) output?.release()
+        output = request.surface
+        pending = null
+    }
+
+    private var output: Surface? = null
+
+    private fun fail(e: Throwable) {
+        log(TAG, "Display connection failed", e)
+        val request = pending
+        if (request != null) lease.detach(request.owner, request.revision)
+        closeSession()
+        request?.let { runCatching { it.listener.onAvailableDisplay(Display.INVALID_DISPLAY, false) } }
+    }
+
+    private fun clearOutput() {
+        pending?.surface?.release()
+        pending = null
+        runCatching { mAaVirtualDisplayAdapter?.setSurface(null) }
+        output?.release()
+        output = null
+    }
+
+    private fun closeSession() {
+        unlink()
+        clearOutput()
+        runCatching { window?.close() }.onFailure { log(TAG, "Window close failed", it) }
+        window = null
+        val old = mAaVirtualDisplayAdapter
+        mAaVirtualDisplayAdapter = null
+        if (old != null) closing = old.release()
+    }
+
+    override fun detachDisplay(owner: Long, revision: Long) {
+        scope.launch {
+            if (lease.detach(owner, revision)) clearOutput()
+        }
+    }
+
+    override fun onDestroyDisplay(owner: Long) {
+        scope.launch { end(owner) }
+    }
+
+    private fun end(owner: Long) {
+        if (!lease.retire(owner)) return
+        unlink()
+        clearOutput()
+        if (mAaVirtualDisplayAdapter == null) return
+        val seconds = AADisplayConfig.DelayDestroyTime.get(config).coerceAtLeast(0)
+        if (seconds == 0) {
+            closeSession()
+            return
+        }
+        val deadline = SystemClock.elapsedRealtime() + seconds * 1000L
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            while (isActive) {
+                val now = SystemClock.elapsedRealtime()
+                val remaining = remainingSeconds(deadline, now)
+                if (remaining == 0) break
+                window?.countdown(remaining)
+                delay((deadline - now - (remaining - 1) * 1000L).coerceIn(1L, 1000L))
+            }
+            timeout = null
+            closeSession()
+        }
+        timeout = job
+        window?.disconnect {
+            if (timeout === job) {
+                timeout = null
+                job.cancel()
+                closeSession()
             }
         }
+        job.start()
     }
 
     override fun startLauncher() {
-        runIO {
+        scope.launch {
             mAaVirtualDisplayAdapter?.run {
                 startLauncher()
             }
@@ -283,7 +258,7 @@ class CoreManagerService private constructor(): ICoreManager.Stub() {
     }
 
     override fun startActivity(packageName: String, userId: Int) {
-        runIO {
+        scope.launch {
             mAaVirtualDisplayAdapter?.run {
                 startActivity(packageName, userId)
             }
@@ -291,108 +266,66 @@ class CoreManagerService private constructor(): ICoreManager.Stub() {
     }
 
     override fun startTaskId(taskId: Int, packageName: String, userId: Int) {
-        runIO {
+        scope.launch {
             mAaVirtualDisplayAdapter?.startTaskId(taskId, packageName, userId)
         }
     }
 
     override fun moveTaskId(taskId: Int, isVirtualDisplay: Boolean) {
-        runIO {
+        scope.launch {
             mAaVirtualDisplayAdapter?.moveTaskId(taskId, isVirtualDisplay)
         }
     }
 
     override fun moveTaskToFront(taskId: Int) {
-        runIO {
+        scope.launch {
             mAaVirtualDisplayAdapter?.moveTaskToFront(taskId)
         }
     }
 
     override fun moveSecondTaskToFront() {
-        runIO {
+        scope.launch {
             mAaVirtualDisplayAdapter?.moveSecondTaskToFront()
         }
     }
 
     @SuppressLint("MissingPermission")
     override fun removeTask(taskId: Int){
-        runIO {
+        scope.launch {
             mAaVirtualDisplayAdapter?.removeTask(taskId)
         }
     }
 
     override fun pressKey(action: Int) {
-        runIO {
+        scope.launch {
             mAaVirtualDisplayAdapter?.onPressKey(action)
         }
     }
 
-    override fun touch(event: MotionEvent) {
-        runBlocking(Dispatchers.IO) {
-//        runMain {
-            mAaVirtualDisplayAdapter?.onTouch(event)
-        }
+    override fun touch(revision: Long, event: MotionEvent) {
+        if (lease.accepts(revision)) mAaVirtualDisplayAdapter?.onTouch(event)
     }
 
-//    private var repairDownTime: Long = Long.MIN_VALUE
-//    fun touch2(event: MotionEvent, ratio: Float, repairDownTime: Long) {
-//        mAaVirtualDisplayAdapter?.run {
-//            val pointerCoords: Array<MotionEvent.PointerCoords?> = arrayOfNulls(event.pointerCount)
-//            val pointerProperties: Array<MotionEvent.PointerProperties?> = arrayOfNulls(event.pointerCount)
-//            val oldCoords = MotionEvent.PointerCoords()
-//            for (i in 0 until event.pointerCount) {
-//                val pointerProperty = MotionEvent.PointerProperties()
-//                event.getPointerCoords(i, oldCoords)
-//                event.getPointerProperties(i, pointerProperty)
-//                pointerCoords[i] = MotionEvent.PointerCoords()
-//                pointerCoords[i]!!.apply {
-//                    x = if(ratio == 1f) oldCoords.x else oldCoords.x / ratio
-//                    y = if(ratio == 1f) oldCoords.y else oldCoords.y / ratio
-//                }
-//                pointerProperties[i] = pointerProperty
-//            }
-//
-//            val newEvent = MotionEvent.obtain(
-//                if(repairDownTime == Long.MIN_VALUE) event.downTime else repairDownTime,
-//                if(repairDownTime == Long.MIN_VALUE) event.eventTime else SystemClock.uptimeMillis(),
-//                event.action,
-//                event.pointerCount,
-//                pointerProperties,
-//                pointerCoords,
-//                event.metaState,
-//                event.buttonState,
-//                event.xPrecision,
-//                event.yPrecision,
-//                event.deviceId,
-//                event.edgeFlags,
-//                event.source,
-//                event.flags
-//            )
-//            onTouch(event)
-//            newEvent.recycle()
-//        }
-//    }
-
     override fun toggleDisplayPower() {
-        runIO {
-            mDisplayWindow?.toggleDisplayPower()
+        scope.launch {
+            window?.toggleDisplayPower()
         }
     }
 
     override fun displayPower(displayPower: Boolean) {
-        runIO {
-            mDisplayWindow?.toggleDisplayPower(displayPower)
+        scope.launch {
+            window?.toggleDisplayPower(displayPower)
         }
     }
 
     override fun addMirror(surfaceControl: SurfaceControl) {
-        runIO {
+        scope.launch {
             mAaVirtualDisplayAdapter?.addMirror(surfaceControl)
         }
     }
 
     override fun removeMirror(surfaceControl: SurfaceControl){
-        runIO {
+        scope.launch {
             mAaVirtualDisplayAdapter?.removeMirror(surfaceControl)
         }
     }
@@ -403,63 +336,7 @@ class CoreManagerService private constructor(): ICoreManager.Stub() {
         }
     }
 
-    @SuppressLint("RestrictedApi")
-    override fun testCode(action: String){
-//        runMain {
-//            try {
-//                when (action) {
-//                    "displayPowerMode" -> {
-//                        try{
-//                            val internalDisplayToken = SurfaceControlHidden.getInternalDisplayToken()
-//                            SurfaceControlHidden.setDisplayPowerMode(internalDisplayToken, 0) // POWER_MODE_OFF-0  POWER_MODE_NORMAL-2
-//                        } catch (e: Throwable){
-//                            log(TAG, "DisplayToken", e)
-//                        }
-//                    }
-//                    "aaSdk" -> {
-//                        try{
-//                            com.google.android.gms.car.a::class.java.invokeStaticMethod("b", args(systemContext), argTypes(Context::class.java))
-//                            val classDynamicApiFactory = com.google.android.gms.car.a::class.java.field("a", true, Class::class.java).get(null)
-//                            val instance = PathClassLoader(
-//                                "/data/local/car_sdk_impl/sdk_impl.jar",
-//                                CarSdkClassLoader(this.javaClass.classLoader)
-//                            )
-//                            classDynamicApiFactory.field("instance", true, ClassLoader::class.java).set(null, instance)
-//                            instance.loadClass("com.google.android.gms.car.internal.GmsVersionChecker").invokeStaticMethod("disableGmsVersionChecks")
-//                            instance.loadClass("com.google.android.gms.car.CarVersionUtils").invokeStaticMethod("versionCheck")
-//                            val car = Car.createCar(systemContext, object: CarConnectionCallback(){
-//                                override fun onConnected(car: Car) {
-//                                    log(TAG, "AA已连接")
-//                                    TipUtil.showToast("AA已连接")
-////                                    val carManager = car.getCarManager("car_1p")
-////                                    showToast("AA carManager: ${carManager!=null} -> ${carManager?.javaClass?.name}")
-////                                    log(TAG, "AA carManager: ${carManager!=null} -> ${carManager?.javaClass?.name}") //CarFirstPartyManager
-//                                }
-//                                override fun onDisconnected(car: Car) {
-//                                    log(TAG, "AA已断开")
-//                                    TipUtil.showToast("AA 已断开")
-//                                }
-//                            }).apply {
-//                                connect()
-//                                log(TAG, "AA初始化完成")
-//                                TipUtil.showToast("AA初始化完成")
-//                            }
-//                            if(car == null){
-//                                TipUtil.showToast("AA初始化失败")
-//                                log(TAG, "AA初始化失败")
-//                            }
-//                        } catch (e: Throwable){
-//                            TipUtil.showToast("AA初始化异常:" + e.message)
-//                            log(TAG, "AA初始化异常", e)
-//                        }
-//                    }
-//                }
-//            }catch (e: Throwable){
-//                TipUtil.showToast("TestCode[$action]: ${e.message}")
-//                log(TAG, "TestCode[$action]:", e)
-//            }
-//        }
-    }
+    override fun testCode(action: String) = Unit
 
     override fun toast(msg: String){
         runMain {

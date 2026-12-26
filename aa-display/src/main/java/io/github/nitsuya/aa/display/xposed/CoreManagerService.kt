@@ -104,11 +104,13 @@ class CoreManagerService private constructor(): ICoreManager.Stub() {
 
     override fun onCreateDisplay(owner: Long, revision: Long, width: Int, height: Int, densityDpi: Int,
                                  surface: Surface?, listener: IVirtualDisplayCreatedListener) {
+        val caller = Binder.getCallingUid()
         scope.launch {
             if (surface == null || !lease.offer(owner, revision)) {
                 surface?.release()
                 return@launch
             }
+            outputUid = caller
             timeout?.cancel()
             timeout = null
             pending?.surface?.release()
@@ -179,6 +181,7 @@ class CoreManagerService private constructor(): ICoreManager.Stub() {
     }
 
     private var output: Surface? = null
+    @Volatile private var outputUid = -1
 
     private fun fail(e: Throwable) {
         log(TAG, "Display connection failed", e)
@@ -189,6 +192,7 @@ class CoreManagerService private constructor(): ICoreManager.Stub() {
     }
 
     private fun clearOutput() {
+        outputUid = -1
         pending?.surface?.release()
         pending = null
         runCatching { mAaVirtualDisplayAdapter?.setSurface(null) }
@@ -303,7 +307,17 @@ class CoreManagerService private constructor(): ICoreManager.Stub() {
     }
 
     override fun touch(revision: Long, event: MotionEvent) {
-        if (lease.accepts(revision)) mAaVirtualDisplayAdapter?.onTouch(event)
+        // Queue alongside attach/detach and key events. Binder owns the incoming event.
+        // A queued pointer must not outlive the output that supplied its coordinates.
+        if (Binder.getCallingUid() != outputUid || !lease.accepts(revision)) return
+        val copy = MotionEvent.obtain(event)
+        scope.launch {
+            try {
+                if (lease.accepts(revision) && output != null) mAaVirtualDisplayAdapter?.onTouch(copy)
+            } finally {
+                copy.recycle()
+            }
+        }
     }
 
     override fun toggleDisplayPower() {

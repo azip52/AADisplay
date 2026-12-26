@@ -25,8 +25,8 @@
 |---|---|
 | 应用名称 | AADisplay |
 | applicationId / namespace | io.github.nitsuya.aa.display |
-| versionName | 0.23#18.1-r13 |
-| versionCode | 3019 |
+| versionName | 0.23#18.1-r13.1 |
+| versionCode | 3020 |
 | compileSdk / targetSdk | 36 / 36 |
 | minSdk | 31（Android 12） |
 | 分支 | 仅保留 master |
@@ -162,6 +162,7 @@ AaVirtualDisplayAdapter 必须区分原始输入 mLauncherSpec、解析组件 mL
 - 当前主页没有手动密度输入项；底层配置键仍存在。
 - AndroidAutoDpi 与 VirtualDisplayDpi 是不同配置，分别涉及 AA 自身与虚拟屏。
 - 创建虚拟屏已移除 PRESENTATION，保留 PUBLIC、SECURE、OWN_CONTENT_ONLY 等其他标志。
+- r13.1 将车机触摸事件复制后交给主线程串行队列，并在调度前后验证会话。不能直接从来电 Binder 线程转发触摸，r13 初版在 OnePlus NE2213 上出现了 INJECT_EVENTS 拒绝。
 - r13 将显示参数、代次和倒计时集中到服务。同一视图只提交新尺寸或新 Surface，连接时采用最新有效参数，旧视图不可解绑新输出。接口变化后必须重启。
 - OnePlus NE2213 的 AA 编码记录为 800×480，底栏 80，历史缓存中有 800×400 / 106 dpi。用于 DHU 复现的高清目标为 1080×540 / 143 dpi，不能把 106 当作车机面板密度。
 
@@ -275,7 +276,7 @@ rg -n "Waze|GoogleMaps|DisableWaze|DisableGoogle|queryIntentActivities|FLAG_VIRT
 - setup-android 显式设置 `packages: platform-tools`；不要去掉，否则 action 默认请求的旧 tools 包曾导致 SDK 准备失败。
 - 命令：`./gradlew :aa-display:assembleDebug :aa-display:assembleRelease --stacktrace`。
 - artifact 名称：`aa-display-debug`、`aa-display-release`。
-- APK 名称：aa-display-0.23-18.1-r13.apk（Debug 与 Release 在各自产物中）。
+- APK 名称：aa-display-0.23-18.1-r13.1.apk（Debug 与 Release 在各自产物中）。
 - 下载页：[主分支工作流](https://github.com/azip52/AADisplay/actions/workflows/build.yml?query=branch%3Amaster)。
 
 本地无可用 JDK/SDK 时如实说明，并使用 Actions 完成编译验证。文档变更会触发现有工作流；不为一次文档整理擅改触发规则。

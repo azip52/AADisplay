@@ -9,7 +9,7 @@
 
 > **由 GPT-6.3-Astra 重构开发**
 >
-> **[前往 GitHub Actions 下载 v18.2-1](https://github.com/azip52/AADisplay/actions/workflows/build.yml?query=branch%3Amaster)** · 仅通过 Actions 构建产物分发，不提供 GitHub Releases。
+> **[前往 GitHub Actions 下载 v18.2-1](https://github.com/azip52/AADisplay/actions/runs/52121829425)** · 仅通过 Actions 构建产物分发，不提供 GitHub Releases。
 
 在车机的 Android Auto 中打开 AADisplay，你选的手机应用就会在独立的虚拟屏上运行。车机保留 Android Auto 原生操作栏。需要输入文字时，可以在手机上打开同一画面的高清预览，直接用手机键盘输入。
 
@@ -29,7 +29,7 @@
 > [!IMPORTANT]
 > **升级前先记下默认启动包名、开关、延迟时间和自定义命令。** 不同批次的 Actions 构建可能使用不同签名。可先尝试覆盖安装。如果系统因签名不一致拒绝安装，确认设置已备份再卸载旧版、安装新版并恢复设置。卸载会清除应用数据。
 
-1. 登录 GitHub，打开 [AADisplay v18.2-1 构建页面](https://github.com/azip52/AADisplay/actions/workflows/build.yml?query=branch%3Amaster)。在对应成功构建下方的 **Artifacts（构建产物）** 中下载 **`aa-display-release`**，解压 ZIP 后安装 `aa-display-v18.2-1.apk`（版本码 3025）。
+1. 登录 GitHub，打开 [AADisplay v18.2-1 构建页面](https://github.com/azip52/AADisplay/actions/runs/52121829425)。在页面下方的 **Artifacts（构建产物）** 中下载 **`aa-display-release`**，解压 ZIP 后安装 `aa-display-v18.2-1.apk`（版本码 3025）。
 2. 在 Xposed 管理器中启用 **AADisplay**，确认已勾选 **系统框架**（`android`）和 **Android Auto**（`com.google.android.projection.gearhead`）两个作用域。
 3. 打开手机上的 AADisplay，在「默认启动包名」填写目标应用的包名。例如要打开 VLC，填写 `org.videolan.vlc` 即可。想在连接后自动进入，可开启「自动打开」。点「保存设置」。
 4. **重启手机**，让系统框架和 Android Auto 加载新版模块。再次打开设置页，确认显示「模块已激活」。

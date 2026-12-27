@@ -121,12 +121,13 @@ adb -s $serial forward --no-rebind tcp:5277 tcp:5277
 
 ### v18.2-1 车机显示与按键
 
-2026-12-27 · 3025。依据 OnePlus NE2213、Android 16、AA 18.2.664664-release 上 v18.2 的实车记录。
+2026-12-27 · [1deb6a4](https://github.com/azip52/AADisplay/commit/1deb6a4c108df583e961e31602ea843765504504) · [Actions #23](https://github.com/azip52/AADisplay/actions/runs/52121829425) · 3025。依据 OnePlus NE2213、Android 16、AA 18.2.664664-release 上 v18.2 的实车记录。
 
 - 两次裁切分别发生在首次开始导航后、从 Spotify 切回后。晚间截图比对显示车机应用区呈现约 800 × 400 的左上部分，约占源画面 55%。当次只有一个成功绑定记录。Android 16 的 [TextureView](https://github.com/aosp-mirror/platform_frameworks_base/blob/android-16.0.0_r1/core/java/android/view/TextureView.java#L466-L496) 可在重建硬件层时按视图尺寸重设默认缓冲。已消除这两种尺寸的差异。下午没有同步截图，两次触发顺序仍需分别核对。
 - 旧版在 AA 接收器中提前截断媒体事件，页面退到后台仍可转发给虚拟屏。连续五次下一曲均有转发记录，无法由此确认播放器收到了命令。高德在这五次之前因无焦点窗口发生输入超时并退出。日志未保留触发该次超时的键码，不能认定具体按键为直接原因。保留用户在手机主屏继续导航的行为。
 - 复查补充了恢复页面去重、手势取消、旧请求按键丢弃和焦点检查。AA 18.2 的 `DisplayParams` 仅有无参和 19 参数合成构造器。优先用普通构造器，合成形式要求完整类型匹配，仅在配置 AA DPI 时清除第 9 个参数的默认值掩码位。虚拟屏 DPI 独立计算。
-- 本地 JVM 通过 16 项单元测试。覆盖完整画面缩放、分屏回退、按键白名单、焦点、AA 构造器和 DPI 掩码。仍需重启加载模块后复测车机。
+- 本地 JVM 通过 16 项单元测试，覆盖完整画面缩放、分屏回退、按键白名单、焦点、AA 构造器和 DPI 掩码等。Actions 通过单元测试、Debug 和 Release / R8 构建。两个 ZIP 均与 Actions 的 SHA-256 一致。两份 APK 均通过 apksig 验证，包名一致，均为 v18.2-1（3025），签名证书与 v18.2 不同。仍需重启加载模块后复测车机。
+- Release APK SHA-256 为 `8a7396f36aabd7f3cae333b9883b2d53ebede877eaefc8f8e179b3a12df833f6`。
 
 ### v18.2 构建
 

@@ -305,20 +305,27 @@ class CoreManagerService private constructor(): ICoreManager.Stub() {
         }
     }
 
-    override fun pressKey(action: Int) {
+    override fun pressKey(revision: Long, action: Int) {
+        val caller = Binder.getCallingUid()
+        if (!isNavigationKey(action) || caller != outputUid || !lease.accepts(revision)) return
         scope.launch {
-            mAaVirtualDisplayAdapter?.onPressKey(action)
+            if (caller == outputUid && lease.accepts(revision) && output?.isValid == true) {
+                mAaVirtualDisplayAdapter?.onPressKey(action)
+            }
         }
     }
 
     override fun touch(revision: Long, event: MotionEvent) {
         // Queue alongside attach/detach and key events. Binder owns the incoming event.
         // A queued pointer must not outlive the output that supplied its coordinates.
-        if (Binder.getCallingUid() != outputUid || !lease.accepts(revision)) return
+        val caller = Binder.getCallingUid()
+        if (caller != outputUid || !lease.accepts(revision)) return
         val copy = MotionEvent.obtain(event)
         scope.launch {
             try {
-                if (lease.accepts(revision) && output != null) mAaVirtualDisplayAdapter?.onTouch(copy)
+                if (caller == outputUid && lease.accepts(revision) && output?.isValid == true) {
+                    mAaVirtualDisplayAdapter?.onTouch(copy)
+                }
             } finally {
                 copy.recycle()
             }

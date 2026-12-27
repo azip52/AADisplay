@@ -93,8 +93,8 @@ object CoreManager : ICoreManager, DeathRecipient {
         getService()?.removeTask(taskId)
     }
 
-    override fun pressKey(action: Int) {
-        getService()?.pressKey(action)
+    override fun pressKey(revision: Long, action: Int) {
+        getService()?.pressKey(revision, action)
     }
 
     override fun touch(revision: Long, motionEvent: MotionEvent) {

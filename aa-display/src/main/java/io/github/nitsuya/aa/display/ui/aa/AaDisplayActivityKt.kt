@@ -10,8 +10,14 @@ import io.github.nitsuya.aa.display.ui.aa.fragment.AaRecentTaskFragment
 
 object AaDisplayActivityKt {
 
-    fun pressKey(action: Int){
-        CoreApi.pressKey(action)
+    fun pressKey(manager: FragmentManager, action: Int) {
+        if (manager.isStateSaved || manager.isDestroyed) return
+        val top = manager.fragments.lastOrNull { it.isVisible }
+        if (top is AaRecentTaskFragment) {
+            if (action == android.view.KeyEvent.KEYCODE_BACK) hideRecentTask(manager)
+            return
+        }
+        (top as? AaMainFragment)?.forwardKey(action)
     }
 
     fun toggleDisplayPower(){
@@ -23,6 +29,8 @@ object AaDisplayActivityKt {
     }
 
     fun showMain(fragmentManager: FragmentManager){
+        // A restored car activity may already own the output and its control receiver.
+        if (fragmentManager.fragments.any { it is AaMainFragment }) return
         fragmentManager.commit {
             setReorderingAllowed(true)
             add<AaMainFragment>(R.id.fragment_container_view)

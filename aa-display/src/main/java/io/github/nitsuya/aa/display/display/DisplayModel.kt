@@ -20,6 +20,16 @@ data class RenderSize(val width: Int, val height: Int, val dpi: Int) {
     }
 }
 
+/** The parent is the car slot. The TextureView itself always has source dimensions. */
+internal data class CarFrame(val width: Int, val height: Int, val source: RenderSize) {
+    init {
+        require(width > 0 && height > 0 && source.width > 0 && source.height > 0)
+    }
+    val scaleX get() = width.toFloat() / source.width
+    val scaleY get() = height.toFloat() / source.height
+    fun ready(w: Int, h: Int) = w == source.width && h == source.height
+}
+
 data class RectPx(val left: Int, val top: Int, val width: Int, val height: Int) {
     val right get() = left + width
     val bottom get() = top + height

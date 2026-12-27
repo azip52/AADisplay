@@ -2,14 +2,14 @@
 
 ## 当前版本与接手顺序
 
-**当前版本为 v18.2（versionCode 3024），对应测试使用的 Android Auto 18.2.664664-release。** [构建提交 ec0c6ec](https://github.com/azip52/AADisplay/commit/ec0c6ec5a7bca008d4148094357390a69d90e53a) 相对 [r13.4 的 90b785a](https://github.com/azip52/AADisplay/commit/90b785a6aab9b9ce9ca0fa3ffd715212b4aa44b8) 只改了[版本字段](aa-display/build.gradle.kts)。应用源码、资源和系统接口未变。[Actions #22](https://github.com/azip52/AADisplay/actions/runs/51937056710) 对应本次 APK。手机联调记录按实际安装的版本归档，v18.2 未重新装机或实车验收。
+**当前版本为 v18.2-1（versionCode 3025），适配基线为 Android Auto 18.2.664664-release。** 本版更改了车机显示、媒体键分发和 `pressKey` 的 AIDL 参数。覆盖安装后需要重启手机才能加载新版系统服务。实车故障来自 v18.2，修复后的实车结果待验证。
 
 [已知问题](#已知问题与验证边界) · [代码入口](#代码入口) · [实现约束](#关键流程与修复依据) · [构建和联调](#构建与联调) · [回归清单](#后续回归清单) · [版本历史](#版本与验收证据) · [上游同步](#上游同步与许可)
 
 1. 先读本文件和面向用户的 [README](README.md)。核对 [azip52/AADisplay](https://github.com/azip52/AADisplay) 的远端 `master`、本地工作区、相关源码和对应的 [Actions](https://github.com/azip52/AADisplay/actions/workflows/build.yml?query=branch%3Amaster)。用户最新要求优先，保留其未提交的工作。只要求审查时先给出结论。
 2. 用户于 2026-11-02 授权日常维护直接提交到 **`master`**，无需另开分支、PR 或重复申请常规提交权限。使用已授权的 GitHub 连接器，更新前复核远端 SHA，按预期旧 SHA 快进。若远端已变化，先审阅并整合，禁止强推。不要自行删除以后出现的未合入分支。
 3. 本仓库只维护两份 Markdown。README 保留 **由 GPT-6.3-Astra 重构开发**、下载、设置、操作和致谢。开发约定、版本变更、诊断与验收统一写在本文件。只通过 Actions 分发，不单独发布 GitHub Releases。
-4. 版本名按实际测试过的 Android Auto 主次版本填写，如 `v18.2`。同一 AA 版本下用递增的 `versionCode`、代码提交和构建编号区分 APK。纯文档变更无需改版本。等对应的工作流结束，核对产物后同步两份文档。交付时分别说明构建、真机联调和实车结果。
+4. 版本名沿用 Android Auto 主次版本，修订版加后缀，例如 `v18.2-1`。应用的 `versionCode` 递增。纯文档变更无需改版本。等对应的工作流结束，核对产物后同步两份文档。交付时分别说明构建、真机联调和实车结果。
 
 ## 已知问题与验证边界
 
@@ -17,7 +17,7 @@
 | --- | --- | --- |
 | Pixel 系统设置任务残留 | r13.4 的两次会话进入系统设置后断开，显示设备和镜像均已释放，WindowManager 仍有两个不可见的设置任务，状态为 `isRemovalRequested=true`。单独请求移除后仍在，重启后清零。只启动 VLC 时未见。 | 根因待查。分别复现纯 VLC、VLC 切系统设置、设置中打开键盘，按 displayId 和 taskId 对照任务、窗口及显示设备的释放时间。 |
 | Android Auto 仪表盘 | OnePlus 在 720p 模式进入模块前，AA 地图卡片曾提示加载失败。AADisplay 内可以打开高德。 | 分开记录 AA 仪表盘和虚拟屏，尚无证据确定关联。 |
-| 实车及负载 | 最近一次用户实车反馈针对 r12 的旧预览顶栏。r13.3 和 r13.4 用真机连接 Desktop Head Unit（DHU）测试。 | 重测自动打开、原生栏切换、DPI、重连、实体键和旋钮。另测视频播放、全屏退出、持续负载和温升。VLC 验收只覆盖启动及任务复用。 |
+| 实车及负载 | v18.2 实车发现高清画面裁切、媒体键失效和高德无焦点输入超时。r13.3 和 r13.4 曾用真机连接 Desktop Head Unit（DHU）测试。 | 按下方清单复测首次导航、切换 Spotify、手机接手导航和实体键。另测视频播放、全屏退出、持续负载和温升。 |
 | 系统兼容 | 最低安装要求为 Android 12（API 31）。近期设备覆盖 Android 16 和 17，同一 AA 版本。 | 其他 ROM、AA 版本和车型分别验证。更新 AA 后先检查类解析、方法签名和配置读取。 |
 
 ## 代码入口
@@ -33,7 +33,7 @@
 | 设置、保存、旧版迁移 | `ui/main/MainActivity.kt`、`util/AADisplayConfig.kt`、`util/SharedPreferencesAccess.kt`，界面见 [布局](aa-display/src/main/res/layout/activity_main.xml)和[中文文案](aa-display/src/main/res/values/strings.xml) |
 | 进程入口、服务和跨进程协议 | `xposed/XposedInit.kt`、`xposed/hook/AndroidHook.kt`、`xposed/BridgeService.kt`、`xposed/CoreManagerService.kt`、[AIDL](aa-display/src/main/aidl/io/github/nitsuya/aa/display/xposed/) |
 | AA 进程、自动打开、布局和密度 | `xposed/hook/AndroidAuoHook.kt`、`xposed/hook/aa/AaUiHook.kt`、`xposed/hook/aa/AaDpiHook.kt`、`util/AACarUtil.kt` |
-| 车机画面、按键和最近任务 | `ui/aa/fragment/AaMainFragment.kt`、`ui/aa/AaDisplayActivity.java`、`ui/aa/fragment/AaRecentTaskFragment.kt` |
+| 车机画面、按键和最近任务 | `ui/aa/fragment/AaMainFragment.kt`、`ui/aa/AaDisplayActivity.java`、`ui/aa/fragment/AaRecentTaskFragment.kt`、`xposed/hook/aa/AaBtnEventHook.kt`、`display/DisplayPolicy.kt` |
 | 虚拟屏、应用启动、显示策略和释放 | `ui/aa/AaVirtualDisplayAdapter.kt`、`service/ShellManagerService.kt` |
 | 手机侧栏、镜像和手势 | `ui/window/DisplayWindow.kt`、`ui/window/MirrorPreview.kt`、[预览布局](aa-display/src/main/res/layout/window_mirror.xml) |
 | 渲染尺寸、坐标、会话和倒计时 | `display/DisplayModel.kt`、`display/Touch.kt`、[显示模型测试](aa-display/src/test/java/io/github/nitsuya/aa/display/display/DisplayModelTest.kt) |
@@ -50,7 +50,7 @@
 
 ### 显示会话和释放顺序
 
-1. `AaMainFragment` 按实际 `TextureView` 区域选择源尺寸，设置缓冲大小。每个视图有自己的 `owner`，每次输出请求有递增的 `revision`。只有尺寸或 Surface 改变时重新提交。回调须匹配当前请求。收到无效显示器时关闭本次增强，间隔 750 ms 最多重试两次。
+1. `AaMainFragment` 从父容器读取车机区域。`TextureView` 的布局尺寸和默认缓冲都取源尺寸，以左上角为原点缩放整层。这样 Android 重建硬件层时写入的尺寸仍与虚拟屏一致。避免用放大后的子视图反算下一轮源尺寸。每个视图有自己的 `owner`，每次输出请求有递增的 `revision`。复用时同时检查尺寸、纹理身份和 Surface 有效性。回调须匹配当前请求、纹理和实际布局。收到无效显示器时关闭本次增强，间隔 750 ms 最多重试两次。
 2. `CoreManagerService` 在主线程串行处理请求。`OutputLease` 拒绝旧视图和过期回调。准备期间保留最新请求，释放被替代的 Surface。新建前等待上次关闭任务结束，准备阶段限时 15 秒。已存在的显示器通过 `attach` 更新尺寸和 Surface。
 3. 临时丢失 Surface 只解绑匹配的输出。当前视图销毁或客户端死亡后结束该连接，按单调时钟计算销毁期限。「延迟销毁时间」接受非负整数秒，默认 180 秒，0 为立即释放。倒计时内重连会取消计时，点倒计时可提前结束。
 4. 两个可选 Shell 字段每行一条命令。首次创建前绑定 `ShellManagerService`，在后台执行创建前命令。关闭时解绑输出、关闭窗口、释放镜像和虚拟屏、重置显示 ID 与密度。仅在已创建且成功释放后执行销毁后命令，最后解绑服务。普通重连不重复执行。保留 `DESTROY_CONTENT_ON_REMOVAL`，不按包全局强停，也不在返回或主页操作后主动清理画中画。
@@ -60,7 +60,8 @@
 - **源分辨率**　基础尺寸取车机应用可用区域 `w × h`。历史配置 `VirtualDisplayDpi > 50` 时优先用它，否则取 `max(1, min(w, h) × 160 / 600)`，整数除法。当前主页没有手动 DPI 输入框。`AndroidAutoDpi` 影响 AA 自身，须与虚拟屏密度分开排查。
 - **高清手机预览**　`EnhancePreview` 默认开启。`w >= h` 时取 `max(w, min(手机短边像素, w + floor(w / 2)))` 为渲染宽度，高度和基础 DPI 按同一比例四舍五入。竖屏和关闭增强时保持基础尺寸。提高源分辨率让应用重新绘制文字，手机端捏合只改变预览大小。车机仍按原区域显示。
 - **镜像隔离**　手机预览用 `mirrorDisplay` 把源图层挂到手机 `SurfaceView`。r13.2 跨分辨率重连时预览误用虚拟屏尺寸，SurfaceFlinger 报 `Cycle detected in LayerHierarchy::traverse`，随后系统界面重启。手机悬浮窗和虚拟屏方向视图各用独立的 `createWindowContext`，每个 View 与对应的 WindowManager 共用本窗口上下文。只在 View 已挂载、源屏 ID 大于 0 且 `host=0 context=0` 时创建镜像。旧跨进程镜像接口已删除，进程内的挂载和释放方法仍需保留。
-- **触控**　两端各按自己的局部坐标映射到源画面。r13 曾在 Binder 回调线程触发 `INJECT_EVENTS` 拒绝。现在车机触摸入队前检查调用 UID 和代次，复制事件后交给主队列，执行前复查代次和输出，完成后回收事件。手机端关闭多指事件拆分，按起手位置决定整段手势归属。
+- **触控**　车机的 ViewGroup 已将触点逆变换到子视图的源坐标，不再乘一次高清倍率。暂停或换输出前取消未结束的手势。r13 曾在 Binder 回调线程触发 `INJECT_EVENTS` 拒绝。现在车机输入入队前检查调用 UID 和代次，执行前复查 UID、代次和输出。触摸事件复制后交给主队列，完成后回收。手机端关闭多指事件拆分，按起手位置决定整段手势归属。
+- **方控与窗口焦点**　默认不安装按键接收器 Hook。旧配置有自定义语音命令时仅处理搜索键。媒体键及长按交由 AA 处理，删除原长按快退、快进的主页和任务映射。系统服务仅接受返回和方向板键。发送前在 WindowManager 锁内核对目标屏的可见焦点窗口，在锁外发送。没有焦点时丢弃，反射不兼容时每个虚拟屏只记录一次 `Cannot verify key focus` 并停止本次发送。此时要检查 ROM 的 WindowManager 接口。
 - **手机交互**　暗色背景单指移动、双指缩放、长按复位、轻点收起。画面内操作交给应用。侧栏提供预览入口，手机端已移除返回、多任务键和任务面板。画面下方只有一个 48 dp 主页键，间距 10 dp，按可见部分水平居中。重新打开时恢复初始布局。键盘弹出保持固定布局，必要时上移画面。
 - **键盘和系统策略**　不设置 `PRESENTATION`。请求 `DISPLAY_IME_POLICY_FALLBACK_DISPLAY`，记录请求值和回读值。输入目标在虚拟屏，键盘在主屏。Android 17 移除了 `setShouldShowSystemDecors`，仅在 API 36 及以下调用。IME、锁屏、系统装饰和回读分别捕获异常。
 - **车机交互**　保留原生操作栏、焦点图和车机最近任务。方向键交给系统处理，确认或 Enter 映射为 `DPAD_CENTER`。返回键用 `SOURCE_KEYBOARD` 普通按下和抬起事件，曾导致实车失效的 `FLAG_FROM_SYSTEM | FLAG_VIRTUAL_HARD_KEY` 组合不要恢复。旋钮优先取 `AXIS_SCROLL`，兼容 `AXIS_VSCROLL`，正值向下、负值向上，每次最多 20 步。不同车型的方向差异需单独验证。
@@ -108,6 +109,8 @@ adb -s $serial forward --no-rebind tcp:5277 tcp:5277
 
 | 场景 | 复测要点 |
 | --- | --- |
+| 高清导航 | 在停车状态冷启动高德并开始导航，再从 AA 切到 Spotify 后切回至少两次。每次对照手机预览的四角、车标和底部行程栏。800 × 400 区域应能看到完整 1080 × 540 源图，测试边缘点击及双指操作。 |
+| 媒体与焦点 | 分别在 AADisplay、AA 的 Spotify 以及手机主屏接手导航时测试上/下一曲、播放和暂停。用可连续切歌的队列连按五次下一曲并核对播放器。手机接手后车机地图区允许变黑，底栏应保留。等待超过 5 秒，核对 `dumpsys input` 和高德的 `exit-info`。 |
 | 配置与启动 | 核对激活状态、日夜主题、配置保存和重启。分别测试自动打开开关、包名、显式入口和无效组件。切到其他应用后点主页，核对任务复用。 |
 | 画质与操作 | 高清关、开各完整重建一次，记录实际区域、源尺寸和密度。在同一静止页比较虚拟屏与手机等尺寸裁片。再测裁切后点击、多指归属、背景手势、主页键和中文输入。 |
 | 连接与窗口 | 保持预览放大，倒计时内做两轮 480p → 720p 分屏 → 480p，重开预览并越过原倒计时期满时间。检查会话、镜像归属、触控和系统进程稳定性。另测亮灭屏和反复开关预览。 |
@@ -116,7 +119,18 @@ adb -s $serial forward --no-rebind tcp:5277 tcp:5277
 
 ## 版本与验收证据
 
+### v18.2-1 车机显示与按键
+
+2026-12-27 · 3025。依据 OnePlus NE2213、Android 16、AA 18.2.664664-release 上 v18.2 的实车记录。
+
+- 两次裁切分别发生在首次开始导航后、从 Spotify 切回后。晚间截图比对显示车机应用区呈现约 800 × 400 的左上部分，约占源画面 55%。当次只有一个成功绑定记录。Android 16 的 [TextureView](https://github.com/aosp-mirror/platform_frameworks_base/blob/android-16.0.0_r1/core/java/android/view/TextureView.java#L466-L496) 可在重建硬件层时按视图尺寸重设默认缓冲。已消除这两种尺寸的差异。下午没有同步截图，两次触发顺序仍需分别核对。
+- 旧版在 AA 接收器中提前截断媒体事件，页面退到后台仍可转发给虚拟屏。连续五次下一曲均有转发记录，无法由此确认播放器收到了命令。高德在这五次之前因无焦点窗口发生输入超时并退出。日志未保留触发该次超时的键码，不能认定具体按键为直接原因。保留用户在手机主屏继续导航的行为。
+- 复查补充了恢复页面去重、手势取消、旧请求按键丢弃和焦点检查。AA 18.2 的 `DisplayParams` 仅有无参和 19 参数合成构造器。优先用普通构造器，合成形式要求完整类型匹配，仅在配置 AA DPI 时清除第 9 个参数的默认值掩码位。虚拟屏 DPI 独立计算。
+- 本地 JVM 通过 16 项单元测试。覆盖完整画面缩放、分屏回退、按键白名单、焦点、AA 构造器和 DPI 掩码。仍需重启加载模块后复测车机。
+
 ### v18.2 构建
+
+[构建提交 ec0c6ec](https://github.com/azip52/AADisplay/commit/ec0c6ec5a7bca008d4148094357390a69d90e53a) 相对 [r13.4 的 90b785a](https://github.com/azip52/AADisplay/commit/90b785a6aab9b9ce9ca0fa3ffd715212b4aa44b8) 只改了[版本字段](aa-display/build.gradle.kts)。2026-12-27 在 OnePlus 上核对已安装的 Release APK，摘要与下方一致。
 
 2026-12-26 起使用 `v主版本.次版本`，结束旧的 `0.23#AA版本-r修订号` 命名。以下为 [Actions #22](https://github.com/azip52/AADisplay/actions/runs/51937056710) 的交付记录。
 

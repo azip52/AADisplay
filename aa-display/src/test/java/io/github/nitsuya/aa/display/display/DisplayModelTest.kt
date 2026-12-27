@@ -7,6 +7,71 @@ class DisplayModelTest {
     private val source = RenderSize(1080, 540, 143)
     private val area = RectPx(0, 80, 1080, 2200)
 
+    @Test fun layerRecreationUsesTheWholeSource() {
+        val frame = CarFrame(800, 400, source)
+        assertFalse(frame.ready(800, 400))
+        assertTrue(frame.ready(1080, 540))
+        assertEquals(800f, source.width * frame.scaleX, .001f)
+        assertEquals(400f, source.height * frame.scaleY, .001f)
+        assertEquals(1080f, 800f / frame.scaleX, .001f)
+        assertEquals(540f, 400f / frame.scaleY, .001f)
+        // The car icon from the incident must be inside the slot after a new layer.
+        assertTrue(435f * frame.scaleY in 320f..325f)
+    }
+
+    @Test fun splitScreenAndFallbackUseHostDimensions() {
+        for ((w, h) in listOf(800 to 400, 770 to 700, 400 to 800, 800 to 400)) {
+            for (hd in listOf(true, false)) {
+                val s = RenderSize.choose(w, h, 0, 1080, hd)
+                val frame = CarFrame(w, h, s)
+                assertEquals(w.toFloat(), frame.scaleX * s.width, .001f)
+                assertEquals(h.toFloat(), frame.scaleY * s.height, .001f)
+                if (!hd || w < h) assertEquals(1f, frame.scaleX, .001f)
+                if (w == 770 && hd) assertEquals(RenderSize(1080, 982, 261), s)
+            }
+        }
+    }
+
+    @Test fun transportKeysNeverGoToTheDisplay() {
+        repeat(5) { assertFalse(isNavigationKey(87)) }
+        for (code in listOf(24, 25, 79, 84, 85, 86, 88, 89, 90, 91, 126, 127, 130, 164)) {
+            assertFalse(isNavigationKey(code))
+        }
+        for (code in listOf(4, 19, 20, 21, 22, 23)) assertTrue(isNavigationKey(code))
+    }
+
+    @Test fun noKeysToAnEmptyOrDifferentDisplay() {
+        assertTrue(hasKeyTarget(12, 12, true))
+        assertFalse(hasKeyTarget(12, null, false))
+        assertFalse(hasKeyTarget(12, 0, true))
+        assertFalse(hasKeyTarget(12, 12, false))
+        assertFalse(hasKeyTarget(25, 12, true))
+        assertFalse(hasKeyTarget(0, 0, true))
+    }
+
+    private val aaTypes = List(9) { "int" } + listOf(
+        "float", "int", "float", "android.util.Size", "android.graphics.Rect",
+        "android.graphics.Rect", "java.util.List", "com.google.android.gms.car.display.CarDisplayUiFeatures",
+        "com.google.android.gms.car.display.CarDisplayBlendedUiConfig"
+    )
+
+    @Test fun aa182MaskedConstructorAndLegacyPriority() {
+        val masked = DisplayParamsPolicy.rank(aaTypes + "int", true)
+        assertTrue(masked > 0)
+        assertTrue(DisplayParamsPolicy.rank(aaTypes, false) > masked)
+        assertTrue(DisplayParamsPolicy.rank(aaTypes.take(17), false) > masked)
+        assertEquals(0, DisplayParamsPolicy.rank(emptyList(), false))
+        assertEquals(0, DisplayParamsPolicy.rank(aaTypes + "long", true))
+        assertEquals(0, DisplayParamsPolicy.rank(aaTypes.dropLast(1) + listOf("unknown", "int"), true))
+        assertEquals(0, DisplayParamsPolicy.rank(aaTypes.drop(1) + "int", true))
+    }
+
+    @Test fun dpiMaskKeepsAllOtherDefaults() {
+        assertEquals(0x7feff, DisplayParamsPolicy.explicitDpi(0x7ffff))
+        assertEquals(0, DisplayParamsPolicy.explicitDpi(0x100))
+        assertEquals(7, DisplayParamsPolicy.explicitDpi(7))
+    }
+
     @Test fun mirrorRequiresAnAttachedPhoneAndADifferentSource() {
         assertTrue(canMirrorToPhone(22, 0, 0))
         assertFalse(canMirrorToPhone(22, 22, 22))

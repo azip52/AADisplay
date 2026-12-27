@@ -1,4 +1,4 @@
-# AADisplay v18.2
+# AADisplay v18.2-1
 
 [![构建状态](https://img.shields.io/github/actions/workflow/status/azip52/AADisplay/build.yml?branch=master&label=Build%20AADisplay&logo=github)](https://github.com/azip52/AADisplay/actions/workflows/build.yml?query=branch%3Amaster)
 ![Powered by GPT-6.3-Astra](https://img.shields.io/badge/Powered%20by-GPT--6.3--Astra-202938)
@@ -9,25 +9,27 @@
 
 > **由 GPT-6.3-Astra 重构开发**
 >
-> **[前往 GitHub Actions 下载 v18.2](https://github.com/azip52/AADisplay/actions/runs/51937056710)** · 仅通过 Actions 构建产物分发，不提供 GitHub Releases。
+> **[前往 GitHub Actions 下载 v18.2-1](https://github.com/azip52/AADisplay/actions/workflows/build.yml?query=branch%3Amaster)** · 仅通过 Actions 构建产物分发，不提供 GitHub Releases。
 
 在车机的 Android Auto 中打开 AADisplay，你选的手机应用就会在独立的虚拟屏上运行。车机保留 Android Auto 原生操作栏。需要输入文字时，可以在手机上打开同一画面的高清预览，直接用手机键盘输入。
 
 **请在安全停车后设置和操作。**
 
+本版调整了高清画面的缩放方式，处理开始导航或从 Spotify 切回后车机只显示左上角的问题。下一曲、上一曲、播放和暂停交给 Android Auto 和播放器处理。虚拟屏没有可见焦点窗口时，模块会跳过返回、确认和旋钮输入，降低导航应用无响应的风险。
+
 ## 安装前确认
 
 - 手机需运行 **Android 12（API 31）或更高版本**，已安装 Android Auto，能正常连接车机。
-- **v18.2** 对应本次测试使用的 **Android Auto 18.2**。开发测试使用 OnePlus NE2213（Android 16）和 Google Pixel 11 Pro XL（Android 17）。其他系统、Android Auto 版本和车机的兼容性可能不同。
+- **v18.2-1** 适配 **Android Auto 18.2**。此前开发测试使用 OnePlus NE2213（Android 16）和 Google Pixel 11 Pro XL（Android 17）。本版仍需实车复测。其他系统、Android Auto 版本和车机的兼容性可能不同。
 - 手机已取得 Root 权限，并安装支持传统 Xposed 模块的框架，如 LSPosed。
 - 先在手机上安装并打开一次要用的应用，完成首次设置。部分应用可能不支持在虚拟屏上运行。
 
 ## 下载与启用
 
 > [!IMPORTANT]
-> **升级前先记下默认启动包名、开关、延迟时间和自定义命令。** 本次 Actions 构建的 APK 与上一版签名不同。如果系统因签名不一致拒绝覆盖安装，请先卸载旧版，再安装新版并恢复设置。卸载会清除应用数据。
+> **升级前先记下默认启动包名、开关、延迟时间和自定义命令。** 不同批次的 Actions 构建可能使用不同签名。可先尝试覆盖安装。如果系统因签名不一致拒绝安装，确认设置已备份再卸载旧版、安装新版并恢复设置。卸载会清除应用数据。
 
-1. 登录 GitHub，打开 [AADisplay v18.2 构建页面](https://github.com/azip52/AADisplay/actions/runs/51937056710)。在页面下方的 **Artifacts（构建产物）** 中下载 **`aa-display-release`**，解压 ZIP 后安装 `aa-display-v18.2.apk`。
+1. 登录 GitHub，打开 [AADisplay v18.2-1 构建页面](https://github.com/azip52/AADisplay/actions/workflows/build.yml?query=branch%3Amaster)。在对应成功构建下方的 **Artifacts（构建产物）** 中下载 **`aa-display-release`**，解压 ZIP 后安装 `aa-display-v18.2-1.apk`（版本码 3025）。
 2. 在 Xposed 管理器中启用 **AADisplay**，确认已勾选 **系统框架**（`android`）和 **Android Auto**（`com.google.android.projection.gearhead`）两个作用域。
 3. 打开手机上的 AADisplay，在「默认启动包名」填写目标应用的包名。例如要打开 VLC，填写 `org.videolan.vlc` 即可。想在连接后自动进入，可开启「自动打开」。点「保存设置」。
 4. **重启手机**，让系统框架和 Android Auto 加载新版模块。再次打开设置页，确认显示「模块已激活」。
@@ -66,6 +68,8 @@
 **更换了默认应用，车机仍是原来的页面？** 快速重连会保留虚拟屏。保存设置并重新连接后，点预览下方的主页键，或等旧虚拟屏销毁后再连接。如果仍未打开，检查包名和启动入口，优先试用包名。
 
 **能否用车机按键和旋钮？** 支持返回、方向、确认键和旋钮输入。方向键可将焦点移到原生操作栏，具体行为取决于车机和当前应用。
+
+**手机打开高德后，车机只剩底栏？** 高德可能把正在运行的导航移到了手机主屏。此时可以继续用手机导航，模块不会自动把高德拉回车机。安全停车后，如需恢复车机画面，可在高德为默认应用时点手机预览下方的主页键。
 
 ## 参考项目与致谢
 

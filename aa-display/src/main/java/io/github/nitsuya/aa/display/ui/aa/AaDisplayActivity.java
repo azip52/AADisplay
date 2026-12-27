@@ -8,10 +8,8 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
-import android.widget.Toast;
 
 import com.google.android.apps.auto.sdk.CarActivity;
-import com.google.android.apps.auto.sdk.CarToast;
 import io.github.nitsuya.aa.display.R;
 import io.github.nitsuya.aa.display.databinding.ActivityAaDisplayBinding;
 
@@ -67,7 +65,7 @@ public class AaDisplayActivity extends CarActivity {
         switch (keyCode){
             case KeyEvent.KEYCODE_DPAD_CENTER:
             case KeyEvent.KEYCODE_ENTER:
-                AaDisplayActivityKt.INSTANCE.pressKey(KeyEvent.KEYCODE_DPAD_CENTER);
+                AaDisplayActivityKt.INSTANCE.pressKey(getSupportFragmentManager(), KeyEvent.KEYCODE_DPAD_CENTER);
                 return true;
             case KeyEvent.KEYCODE_DPAD_UP:
             case KeyEvent.KEYCODE_DPAD_DOWN:
@@ -81,10 +79,9 @@ public class AaDisplayActivity extends CarActivity {
                 // AADisplay into the native navigation bar.
                 return super.onKeyDown(keyCode, keyEvent);
             case KeyEvent.KEYCODE_BACK:
-                AaDisplayActivityKt.INSTANCE.pressKey(keyCode);
+                AaDisplayActivityKt.INSTANCE.pressKey(getSupportFragmentManager(), keyCode);
                 return true;
             default:
-                AaDisplayActivityKt.INSTANCE.toast("键值:[" + keyCode + "]未适配");
                 return super.onKeyDown(keyCode, keyEvent);
         }
     }
@@ -109,7 +106,7 @@ public class AaDisplayActivity extends CarActivity {
                 : KeyEvent.KEYCODE_DPAD_UP;
         int steps = Math.min(20, Math.max(1, Math.round(Math.abs(scroll))));
         for (int i = 0; i < steps; i++) {
-            AaDisplayActivityKt.INSTANCE.pressKey(keyCode);
+            AaDisplayActivityKt.INSTANCE.pressKey(getSupportFragmentManager(), keyCode);
         }
         return true;
     }

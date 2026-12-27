@@ -3,7 +3,7 @@ package io.github.nitsuya.aa.display.xposed.hook.aa
 import android.content.SharedPreferences
 import android.graphics.Point
 import android.graphics.Rect
-import android.util.Size
+import io.github.nitsuya.aa.display.display.DisplayParamsPolicy
 import com.github.kyuubiran.ezxhelper.utils.hookAfter
 import com.github.kyuubiran.ezxhelper.utils.hookBefore
 import com.github.kyuubiran.ezxhelper.utils.loadClass
@@ -39,23 +39,17 @@ object AaDpiHook : AaHook() {
         }
 
         val displayParamsClass = loadClass(classes[0].name)
-        displayParamsConstructor = displayParamsClass.declaredConstructors.firstOrNull { ctor ->
-            val p = ctor.parameterTypes
-            // Target the real primary constructor, not the Kotlin default-value synthetic one.
-            // AA 18.1 appended a CarDisplayBlendedUiConfig object after index 16, so the old
-            // `p.last() == Int` check started matching the synthetic ctor (trailing default-mask int).
-            !ctor.isSynthetic &&
-                p.size >= 17 &&
-                (0..8).all { p[it] == Int::class.javaPrimitiveType } &&
-                p[9] == Float::class.javaPrimitiveType &&
-                p[10] == Int::class.javaPrimitiveType &&
-                p[11] == Float::class.javaPrimitiveType &&
-                p[12] == Size::class.java &&
-                p[13] == Rect::class.java &&
-                p[14] == Rect::class.java &&
-                List::class.java.isAssignableFrom(p[15]) &&
-                p[16].name == "com.google.android.gms.car.display.CarDisplayUiFeatures"
-        } ?: throw NoSuchMethodException("AaDpiHook: not found compatible DisplayParams constructor")
+        val candidates = displayParamsClass.declaredConstructors.mapNotNull { ctor ->
+            val types = ctor.parameterTypes.mapIndexed { index, type ->
+                if (index == 15 && List::class.java.isAssignableFrom(type)) List::class.java.name
+                else type.name
+            }
+            val rank = DisplayParamsPolicy.rank(types, ctor.isSynthetic)
+            if (rank == 0) null else ctor to rank
+        }
+        displayParamsConstructor = candidates.maxByOrNull { it.second }?.first
+            ?: throw NoSuchMethodException("AaDpiHook: not found compatible DisplayParams constructor")
+        log(tagName, "DisplayParams count=${displayParamsConstructor.parameterCount} synthetic=${displayParamsConstructor.isSynthetic}")
         displayParamsConstructor.isAccessible = true
 
         val carDisplayClass = loadClass("com.google.android.gms.car.display.CarDisplay")
@@ -82,6 +76,9 @@ object AaDpiHook : AaHook() {
             carDisplayConstructor.hookAfter { param -> log(tagName, param.thisObject.toString()) }
             displayParamsConstructor.hookBefore { param ->
                 param.args[8] = androidAutoDpi
+                if (displayParamsConstructor.isSynthetic) {
+                    param.args[18] = DisplayParamsPolicy.explicitDpi(param.args[18] as Int)
+                }
             }
             carDisplayConstructor.hookBefore { param ->
                 if (param.args[1] == 0 && param.args[2] != androidAutoDpi) {

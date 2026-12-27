@@ -17,6 +17,8 @@ import android.window.TaskSnapshot
 import androidx.core.graphics.drawable.toBitmap
 import com.github.kyuubiran.ezxhelper.utils.*
 import de.robv.android.xposed.XSharedPreferences
+import de.robv.android.xposed.XposedHelpers
+import io.github.nitsuya.aa.display.display.hasKeyTarget
 import io.github.nitsuya.aa.display.BuildConfig
 import io.github.nitsuya.aa.display.model.RecentTask
 import io.github.nitsuya.aa.display.model.RecentTaskInfo
@@ -220,7 +222,32 @@ class AaVirtualDisplayAdapter(
 
     fun onTouch(event: MotionEvent) = injectInputEvent(event)
 
+    private var focusCheckLogged = false
+
+    // This runs in system_server. Query this display, not the top focused display
+    // (often the phone). A resumed activity alone can have NO_WINDOW after a move.
+    private fun hasFocusedWindow(): Boolean {
+        if (mDisplayId <= 0) return false
+        return try {
+            val wm = Instances.iWindowManager
+            val lock = XposedHelpers.getObjectField(wm, "mGlobalLock") ?: return false
+            val root = XposedHelpers.getObjectField(wm, "mRoot") ?: return false
+            synchronized(lock) {
+                val display = XposedHelpers.callMethod(root, "getDisplayContent", mDisplayId)
+                    ?: return false
+                val focus = XposedHelpers.getObjectField(display, "mCurrentFocus") ?: return false
+                hasKeyTarget(mDisplayId, XposedHelpers.callMethod(focus, "getDisplayId") as? Int,
+                    XposedHelpers.callMethod(focus, "isVisible") == true)
+            }
+        } catch (e: Throwable) {
+            if (!focusCheckLogged) log(TAG, "Cannot verify key focus on display=$mDisplayId", e)
+            focusCheckLogged = true
+            false
+        }
+    }
+
     fun onPressKey(action: Int) {
+        if (!hasFocusedWindow()) return
         // Keep Nitsuya's event shape. Some head-unit/phone combinations ignore BACK when it is
         // synthesized as a virtual hard key with FLAG_FROM_SYSTEM.
         val downTime = SystemClock.uptimeMillis()

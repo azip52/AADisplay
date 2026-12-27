@@ -2,6 +2,7 @@ package io.github.nitsuya.aa.display.ui.aa.fragment
 
 import android.annotation.SuppressLint
 import io.github.nitsuya.aa.display.BuildConfig
+import io.github.nitsuya.aa.display.display.CarFrame
 import io.github.nitsuya.aa.display.display.RenderSize
 import io.github.nitsuya.aa.display.display.remapTouch
 import android.content.*
@@ -13,7 +14,6 @@ import android.util.Log
 import android.view.*
 import androidx.core.content.ContextCompat
 import androidx.core.view.InputDeviceCompat
-import androidx.core.view.doOnLayout
 import com.github.kyuubiran.ezxhelper.utils.tryOrNull
 import com.google.android.gms.car.CarFirstPartyManager
 import com.topjohnwu.superuser.Shell
@@ -38,6 +38,7 @@ class AaMainFragment : BaseFragment<FragmentAaMainBinding>(FragmentAaMainBinding
 
     private var displayId: Int = Display.INVALID_DISPLAY
     private var repairDownTime = Long.MIN_VALUE
+    private var lastTouch: MotionEvent? = null
     private var owner = 0L
     private var revision = 0L
     private var requested: RenderSize? = null
@@ -48,6 +49,10 @@ class AaMainFragment : BaseFragment<FragmentAaMainBinding>(FragmentAaMainBinding
     private var isForeground = false
     private var isControlReceiverRegistered = false
     private var displaySurface: Surface? = null
+    private var boundTexture: SurfaceTexture? = null
+    private val layoutListener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+        scheduleDisplay()
+    }
     private lateinit var config: SharedPreferences
 
     private var car:Car? = null
@@ -77,7 +82,7 @@ class AaMainFragment : BaseFragment<FragmentAaMainBinding>(FragmentAaMainBinding
                         it.let {
                             it.replace("\${DisplayId}", (if(displayId == Display.INVALID_DISPLAY) Display.DEFAULT_DISPLAY else displayId).toString())
                         }
-                    ).exec()
+                    ).submit()
                 }
             }
         }
@@ -95,7 +100,7 @@ class AaMainFragment : BaseFragment<FragmentAaMainBinding>(FragmentAaMainBinding
                             }
                             when(action){
                                 KeyEvent.KEYCODE_DEMO_APP_1 -> CoreApi.moveSecondTaskToFront()
-                                KeyEvent.KEYCODE_BACK -> CoreApi.pressKey(action)
+                                KeyEvent.KEYCODE_BACK -> forwardKey(action)
                                 KeyEvent.KEYCODE_HOME -> CoreApi.startLauncher()
                                 KeyEvent.KEYCODE_APP_SWITCH -> runMain {
                                     AaDisplayActivityKt.showRecentTask(this@AaMainFragment.parentFragmentManager)
@@ -104,41 +109,14 @@ class AaMainFragment : BaseFragment<FragmentAaMainBinding>(FragmentAaMainBinding
                         }
                     }
                 }
-                AABroadcastConst.ACTION_STEERING_WHEEL_CONTROL -> {
-                    val action = intent.getIntExtra(AABroadcastConst.EXTRA_ACTION, 0)
-                    when (intent.getIntExtra(AABroadcastConst.EXTRA_TYPE, 0)) {
-                        0 -> {
-                            when(action){
-                                KeyEvent.KEYCODE_SEARCH                /* 84*/ -> startVoiceAssist()
-                                KeyEvent.KEYCODE_MEDIA_NEXT            /* 87*/,
-                                KeyEvent.KEYCODE_MEDIA_PREVIOUS        /* 88*/,
-                                KeyEvent.KEYCODE_HEADSETHOOK           /* 79*/,
-                                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE      /* 85*/,
-                                KeyEvent.KEYCODE_MEDIA_STOP            /* 86*/,
-                                KeyEvent.KEYCODE_MEDIA_REWIND          /* 89*/,
-                                KeyEvent.KEYCODE_MEDIA_FAST_FORWARD    /* 90*/,
-                                KeyEvent.KEYCODE_MUTE                  /* 91*/,
-                                KeyEvent.KEYCODE_MEDIA_PLAY            /*126*/,
-                                KeyEvent.KEYCODE_MEDIA_PAUSE           /*127*/,
-                                KeyEvent.KEYCODE_MEDIA_RECORD          /*130*/-> CoreApi.pressKey(action)
-                                else -> CoreApi.toast("方控[$action]未设置")
-                            }
-                        }
-                        1 -> {
-                            when(action){
-                                KeyEvent.KEYCODE_SEARCH              /* 84*/ -> startVoiceAssist()
-                                KeyEvent.KEYCODE_MEDIA_REWIND         /* 89*/ -> CoreApi.startLauncher()
-                                KeyEvent.KEYCODE_MEDIA_FAST_FORWARD   /* 90*/ -> CoreApi.moveSecondTaskToFront()
-                                else -> CoreApi.toast("方控长按[$action]未设置")
-                            }
-                        }
-                        2 -> {
-                            CoreApi.toast("方控双击[$action]未设置")
-                        }
-                    }
-                }
             }
         }
+    }
+
+    fun forwardKey(action: Int) {
+        if (!isForeground || active == null || revision == 0L) return
+        runCatching { CoreApi.pressKey(revision, action) }
+            .onFailure { Log.w(TAG, "Key forwarding failed", it) }
     }
 
     override fun initViews() {
@@ -148,7 +126,8 @@ class AaMainFragment : BaseFragment<FragmentAaMainBinding>(FragmentAaMainBinding
         retries = 0
         fallback = false
         baseBinding.tvDisplay.surfaceTextureListener = this
-        baseBinding.tvDisplay.doOnLayout { scheduleDisplay() }
+        baseBinding.root.addOnLayoutChangeListener(layoutListener)
+        baseBinding.tvDisplay.addOnLayoutChangeListener(layoutListener)
         setupTouchForwarding()
 
         car?.disconnect()
@@ -164,13 +143,16 @@ class AaMainFragment : BaseFragment<FragmentAaMainBinding>(FragmentAaMainBinding
     }
 
     override fun onPause() {
-        super.onPause()
         isForeground = false
+        cancelTouch()
+        super.onPause()
     }
 
     override fun onDestroyView() {
         val previous = owner
         owner = 0
+        baseBinding.root.removeOnLayoutChangeListener(layoutListener)
+        baseBinding.tvDisplay.removeOnLayoutChangeListener(layoutListener)
         baseBinding.tvDisplay.surfaceTextureListener = null
         clearSurface()
         if (previous != 0L) runCatching { CoreApi.onDestroyDisplay(previous) }
@@ -190,15 +172,19 @@ class AaMainFragment : BaseFragment<FragmentAaMainBinding>(FragmentAaMainBinding
     override fun onSurfaceTextureUpdated(surface: SurfaceTexture) = Unit
 
     override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
+        if (boundTexture != null && boundTexture !== surface) return true
+        cancelTouch()
         if (revision != 0L) runCatching { CoreApi.detachDisplay(owner, revision) }
         clearSurface()
         return true
     }
 
     private fun clearSurface() {
+        cancelTouch()
         baseBinding.tvDisplay.removeCallbacks(submit)
         displaySurface?.release()
         displaySurface = null
+        boundTexture = null
         revision = 0
         requested = null
         active = null
@@ -214,30 +200,59 @@ class AaMainFragment : BaseFragment<FragmentAaMainBinding>(FragmentAaMainBinding
 
     @Suppress("DEPRECATION")
     private fun requestDisplay() {
+        if (owner == 0L || !isAdded) return
         val view = baseBinding.tvDisplay
-        val texture = view.surfaceTexture ?: return
-        if (owner == 0L || !view.isAvailable || view.width <= 0 || view.height <= 0) return
+        val host = baseBinding.root
+        if (host.width <= 0 || host.height <= 0) return
         val metrics = android.util.DisplayMetrics()
         requireContext().getSystemService(android.hardware.display.DisplayManager::class.java)
             ?.getDisplay(Display.DEFAULT_DISPLAY)?.getRealMetrics(metrics)
-        val size = RenderSize.choose(view.width, view.height,
+        val size = RenderSize.choose(host.width, host.height,
             AADisplayConfig.VirtualDisplayDpi.get(config), minOf(metrics.widthPixels, metrics.heightPixels),
             !fallback && AADisplayConfig.EnhancePreview.get(config))
 
-        // TextureView resets the default buffer to the view size on a layout change.
-        // The producer renders in source pixels. TextureView presents that buffer at car size.
+        // Android recreates the hardware layer at the *view* size, sometimes without
+        // recreating its SurfaceTexture. Keep both at source size across AA app switches.
+        // ViewGroup inverse-transforms touch into local source pixels automatically.
+        val frame = CarFrame(host.width, host.height, size)
+        view.pivotX = 0f
+        view.pivotY = 0f
+        view.scaleX = frame.scaleX
+        view.scaleY = frame.scaleY
+        val params = view.layoutParams
+        if (!frame.ready(params.width, params.height)) {
+            params.width = size.width
+            params.height = size.height
+            view.layoutParams = params
+        }
+        if (!frame.ready(view.width, view.height)) {
+            cancelTouch()
+            active = null
+            requested = null
+            return // Layout and texture listeners will resubmit once the view has source dimensions.
+        }
+        val texture = view.surfaceTexture ?: return
+        if (!view.isAvailable || texture.isReleased) return
         texture.setDefaultBufferSize(size.width, size.height)
-        if (requested == size && displaySurface?.isValid == true) return
+        val reusable = boundTexture === texture && displaySurface?.isValid == true
+        if (requested == size && reusable) return
+        cancelTouch()
+        if (!reusable) {
+            displaySurface?.release()
+            displaySurface = null
+            boundTexture = texture
+        }
         active = null
         requested = size
         val target = displaySurface?.takeIf { it.isValid } ?: Surface(texture).also { displaySurface = it }
         val seq = SystemClock.elapsedRealtimeNanos()
         revision = seq
-        Log.i(TAG, "requestDisplay car=${view.width}x${view.height} source=$size revision=$seq")
+        Log.i(TAG, "requestDisplay car=${host.width}x${host.height} source=$size revision=$seq")
         val callback = object : IVirtualDisplayCreatedListener.Stub() {
             override fun onAvailableDisplay(id: Int, create: Boolean) {
                 view.post {
-                    if (owner == 0L || revision != seq || !view.isAvailable) return@post
+                    if (owner == 0L || revision != seq || requested != size || view.surfaceTexture !== texture ||
+                        !view.isAvailable || !frame.ready(view.width, view.height)) return@post
                     if (id == Display.INVALID_DISPLAY) {
                         requested = null
                         fallback = true
@@ -263,23 +278,47 @@ class AaMainFragment : BaseFragment<FragmentAaMainBinding>(FragmentAaMainBinding
         }
     }
 
+    // AA may pause the activity without sending UP or CANCEL. Finish the old gesture
+    // before changing revision so a long press cannot continue behind another app.
+    private fun cancelTouch() {
+        repairDownTime = Long.MIN_VALUE
+        val last = lastTouch ?: return
+        lastTouch = null
+        last.action = MotionEvent.ACTION_CANCEL
+        runCatching { CoreApi.touch(revision, last) }
+            .onFailure { Log.w(TAG, "Touch cancellation failed", it) }
+        last.recycle()
+    }
+
     @SuppressLint("ClickableViewAccessibility")
     private fun setupTouchForwarding() {
         baseBinding.tvDisplay.setOnTouchListener { view, event ->
             val source = active ?: return@setOnTouchListener false
-            if (view.width == 0 || view.height == 0) return@setOnTouchListener false
+            if (!isForeground || view.width != source.width || view.height != source.height)
+                return@setOnTouchListener false
             val now = SystemClock.uptimeMillis()
-            if (event.actionMasked == MotionEvent.ACTION_DOWN) repairDownTime = now
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                cancelTouch()
+                repairDownTime = now
+            }
             if (repairDownTime == Long.MIN_VALUE) return@setOnTouchListener false
             val copy = remapTouch(event, view.width, view.height, source, repairDownTime, now)
             try {
                 copy.source = InputDeviceCompat.SOURCE_TOUCHSCREEN
                 CoreApi.touch(revision, copy)
-            } finally {
+            } catch (e: Exception) {
                 copy.recycle()
+                cancelTouch()
+                Log.w(TAG, "Touch forwarding failed", e)
+                return@setOnTouchListener false
             }
+            lastTouch?.recycle()
             if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+                lastTouch = null
+                copy.recycle()
                 repairDownTime = Long.MIN_VALUE
+            } else {
+                lastTouch = copy
             }
             true
         }
@@ -289,7 +328,6 @@ class AaMainFragment : BaseFragment<FragmentAaMainBinding>(FragmentAaMainBinding
         if (isControlReceiverRegistered) return
         ContextCompat.registerReceiver(this@AaMainFragment.requireContext(), broadcastReceiver, IntentFilter().apply {
             addAction(AABroadcastConst.ACTION_SCREEN_CONTROL)
-            addAction(AABroadcastConst.ACTION_STEERING_WHEEL_CONTROL)
         }, ContextCompat.RECEIVER_EXPORTED)
         isControlReceiverRegistered = true
     }

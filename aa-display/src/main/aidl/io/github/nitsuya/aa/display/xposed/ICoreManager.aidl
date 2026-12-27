@@ -22,7 +22,7 @@ interface ICoreManager {
     void moveTaskToFront(int taskId);
     void moveSecondTaskToFront();
     void removeTask(int taskId);
-    void pressKey(int action);
+    void pressKey(long revision, int action);
     void touch(long revision, in MotionEvent motionEvent);
     void toggleDisplayPower();
     void displayPower(boolean displayPower);
